@@ -112,7 +112,7 @@ GNOME 与 KDE 原生订阅 SensorProxy 支持自动旋转；niri 与 Hyprland �
 
 - **浏览器硬解**：Google Chrome 与 Firefox 默认走 Iris V4L2 M2M 1080p H.264/HEVC 硬解；Fedora 自带 Chromium 因链接剥离了专利解码器的 `ffmpeg-free` 而不支持 H.264 硬解（装 RPM Fusion `libavcodec-freeworld` 后也仅软件解码）。
 - **相机**：`piano-camerad` 前后摄预览与拍照正常（GNOME Snapshot 预览崩溃已通过 `piano-pipewire-gstreamer` 修复）；开流或切换分辨率时首帧为暗场黑帧，自动曝光需数帧收敛。
-- **触控矩阵与掌托**：默认镜像由内核 IRQ 线程直接解码手指矩阵，同时由用户态根据 `/proc/nvt_thp_status` 自动退避，保证仅暴露一个 `piano NT36532 THP touchscreen` 设备。内核路径固定矩阵尺寸，不读取 `xiaomi-piano-thp` 分发的逐屏校准；掌托识别与多指跟手性待长期验收。
+- **触控矩阵与掌托**：默认镜像由内核 IRQ 线程解码手指矩阵（含定点 5 级自适应滤波、连续尾域质心、匈牙利多指追踪、掌压锁存，并按面板加载 `xiaomi-piano-thp` 生成的 `/usr/lib/firmware/novatek/piano-{boe,csot}-touch.cfg` 逐屏电极校准），用户态根据 `/proc/nvt_thp_status` 自动退避，保证仅暴露一个 `piano NT36532 THP touchscreen` 设备。极端干手、强干扰与长时间掌托下的手感仍需长期样本验证。
 - **扬声器 DAP 与 DisplayPort**：拓扑将立体声按原厂矩阵铺到四路功放（上限 235，但缺少原厂 DSP 扬声器硬件保护），UCM 同时包含 DisplayPort 音频路由；两者的完整真机听感与外接 DP 音频验收尚未收尾。
 
 ---

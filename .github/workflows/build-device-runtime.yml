@@ -141,12 +141,13 @@ jobs:
                 vala gtk-doc systemd systemd-devel libgudev-devel polkit-devel \
                 cargo rust libva-devel libdrm-devel libcap-devel libseccomp-devel \
                 mesa-libEGL-devel mesa-libGLES-devel mesa-libgbm-devel \
+                wayland-devel \
                 cmake json-c-devel dbus-devel nlohmann-json-devel \
                 clang-devel openssl-devel gtk4-devel libadwaita-devel \
                 dbus-daemon dbus-tools
               git config --global --add safe.directory /workspace/build/sources/sunuefi/upstream/debian-piano-current
               git config --global --add safe.directory /workspace/build/sources/fastrpc
-              for name in librevm crosvm iris-vaapi piano-integration; do
+              for name in librevm crosvm iris-vaapi piano-integration phonewave; do
                 git config --global --add safe.directory /workspace/build/sources/$name
               done
               git config --global --add safe.directory /workspace/build/sources/crosvm/third_party/minijail

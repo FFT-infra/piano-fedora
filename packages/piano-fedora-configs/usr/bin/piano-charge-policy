@@ -1,0 +1,112 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Persist and apply Piano battery charge behaviour and charge limit thresholds."""
+
+from pathlib import Path
+import sys
+
+STATE_DIR = Path("/var/lib/piano-charge-policy")
+BEHAVIOUR_FILE = STATE_DIR / "behaviour"
+THRESHOLD_FILE = STATE_DIR / "threshold"
+SUPPLIES_ROOT = Path("/sys/class/power_supply")
+
+
+def find_knobs(knob_name, supplies=SUPPLIES_ROOT):
+    if not supplies.is_dir():
+        return []
+    return sorted(
+        supply / knob_name
+        for supply in supplies.iterdir()
+        if (supply / knob_name).is_file()
+    )
+
+
+def apply_behaviour(mode, supplies=SUPPLIES_ROOT):
+    if mode not in ("auto", "inhibit-charge"):
+        raise ValueError(f"unsupported charge behaviour: {mode}")
+    applied = 0
+    for knob in find_knobs("charge_behaviour", supplies):
+        supported = knob.read_text().replace("[", "").replace("]", "").split()
+        if mode in supported:
+            knob.write_text(mode + "\n")
+            applied += 1
+    if not applied:
+        raise RuntimeError("no power_supply exposes charge_behaviour")
+
+
+def apply_threshold(percent, supplies=SUPPLIES_ROOT):
+    if not 20 <= percent <= 100:
+        raise ValueError("charge limit must be between 20 and 100")
+    applied = 0
+    for knob in find_knobs("charge_control_end_threshold", supplies):
+        knob.write_text(f"{percent}\n")
+        applied += 1
+    if not applied:
+        raise RuntimeError("no power_supply exposes charge_control_end_threshold")
+
+
+def write_state(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(value + "\n")
+    tmp.replace(path)
+
+
+def show_status(supplies=SUPPLIES_ROOT):
+    for knob in find_knobs("charge_behaviour", supplies):
+        print(f"{knob.parent.name}/charge_behaviour: {knob.read_text().strip()}")
+    for knob in find_knobs("charge_control_end_threshold", supplies):
+        print(f"{knob.parent.name}/charge_control_end_threshold: {knob.read_text().strip()}")
+    if BEHAVIOUR_FILE.is_file():
+        print(f"saved behaviour: {BEHAVIOUR_FILE.read_text().strip()}")
+    if THRESHOLD_FILE.is_file():
+        print(f"saved threshold: {THRESHOLD_FILE.read_text().strip()}")
+
+
+def restore(supplies=SUPPLIES_ROOT):
+    if BEHAVIOUR_FILE.is_file():
+        mode = BEHAVIOUR_FILE.read_text().strip()
+        if mode in ("auto", "inhibit-charge"):
+            try:
+                apply_behaviour(mode, supplies)
+            except RuntimeError as exc:
+                print(f"piano-charge-policy: {exc}", file=sys.stderr)
+    if THRESHOLD_FILE.is_file():
+        raw = THRESHOLD_FILE.read_text().strip()
+        if raw.isdigit():
+            try:
+                apply_threshold(int(raw), supplies)
+            except (RuntimeError, ValueError) as exc:
+                print(f"piano-charge-policy: {exc}", file=sys.stderr)
+
+
+def usage():
+    print(
+        "Usage: piano-charge-policy {status|auto|inhibit-charge|limit <20-100>|restore}",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        usage()
+    cmd = args[0]
+    if cmd == "status":
+        show_status()
+    elif cmd in ("auto", "inhibit-charge") and len(args) == 1:
+        apply_behaviour(cmd)
+        write_state(BEHAVIOUR_FILE, cmd)
+    elif cmd == "limit" and len(args) == 2 and args[1].isdigit():
+        value = int(args[1])
+        apply_threshold(value)
+        write_state(THRESHOLD_FILE, str(value))
+    elif cmd == "restore" and len(args) == 1:
+        restore()
+    else:
+        usage()
+
+
+if __name__ == "__main__":
+    main()

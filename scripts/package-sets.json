@@ -15,9 +15,11 @@
     {"name": "piano-pipewire-gstreamer", "arches": ["aarch64"]},
     {"name": "xiaomi-piano-thp", "arches": ["aarch64"]},
     {"name": "sm8750-video-accel", "arches": ["aarch64"]},
+    {"name": "piano-usb-sleep-inhibit", "arches": ["aarch64"]},
+    {"name": "piano-keyboard-auth", "arches": ["aarch64"]},
     {"name": "kernel-piano", "arches": ["aarch64"], "kernel": true}
   ],
-  "runtime": ["piano-crosvm", "librevm", "piano-runtime"],
+  "runtime": ["piano-crosvm", "librevm", "piano-phonewave", "piano-runtime"],
   "graphics": {
     "order": ["mesa", "ffmpeg"],
     "binaries": ["mesa-piano-dri-drivers", "ffmpeg-piano"]

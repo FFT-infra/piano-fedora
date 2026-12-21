@@ -27,8 +27,9 @@ PACKAGES = ("piano-fedora-configs", "alsa-xiaomi-piano", "xiaomi-piano-firmware"
             "piano-camera", "piano-fingerprint", "piano-libfprint",
             "piano-libwacom", "piano-bluez",
             "piano-pipewire-gstreamer", "xiaomi-piano-thp", "sm8750-video-accel",
+            "piano-usb-sleep-inhibit", "piano-keyboard-auth",
             "libssc", "iio-sensor-proxy-ssc", "kernel-piano")
-RUNTIME = ("piano-runtime", "piano-crosvm", "librevm")
+RUNTIME = ("piano-runtime", "piano-crosvm", "librevm", "piano-phonewave")
 KERNEL_RELEASE = "7.3.0-piano-gnome-g8c0e589d8829"
 
 
@@ -558,8 +559,8 @@ def test_runtime_contract(module, tmp):
 
 
 def test_runtime_order(module):
-    """crosvm 必须先于 librevm；三个包都来自 --runtime，不在矩阵里。"""
-    assert module.RUNTIME_ORDER == ("piano-crosvm", "librevm", "piano-runtime")
+    """crosvm 必须先于 librevm；四个包都来自 --runtime，不在矩阵里。"""
+    assert module.RUNTIME_ORDER == ("piano-crosvm", "librevm", "piano-phonewave", "piano-runtime")
     assert set(module.RUNTIME_ORDER) == set(module.RUNTIME_PACKAGES)
     assert module.RUNTIME_STATUS == "FEDORA_RUNTIME_BUILT_NOT_DEVICE_VERIFIED"
     for name in module.RUNTIME_PACKAGES:

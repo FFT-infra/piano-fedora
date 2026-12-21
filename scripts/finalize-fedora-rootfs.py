@@ -435,7 +435,7 @@ def verify_runtime_extras(root, runtime_meta):
     extras = runtime_meta.get("extras", {})
     if not extras:
         return
-    if set(extras) != {"crosvm", "librevm"}:
+    if set(extras) != {"crosvm", "librevm", "phonewave"}:
         raise ValueError("runtime extras source proof is incomplete")
     for name, proof in extras.items():
         if proof.get("commit") != sources[name]["commit"]:
@@ -445,10 +445,14 @@ def verify_runtime_extras(root, runtime_meta):
             or librevm.get("cargo_lock_sha256") != sha256(ROOT / "runtime/librevm/Cargo.lock")
             or set(librevm.get("binaries", {})) != {"librevm", "librevm-daemon", "librevm-gui"}):
         raise ValueError("LibreVM adapter or binary proof differs")
+    phonewave = extras["phonewave"]
+    if set(phonewave.get("binaries", {})) != {"screen-record", "battery-statsd", "battery-stats"}:
+        raise ValueError("phonewave binary proof differs")
     if extras["crosvm"].get("features") != ["gunyah", "net", "balloon"]:
         raise ValueError("crosvm lacks the production Gunyah feature proof")
     files = {"usr/bin/crosvm": extras["crosvm"].get("binary_sha256")}
     files.update({"usr/bin/" + name: digest for name, digest in librevm["binaries"].items()})
+    files.update({"usr/bin/" + name: digest for name, digest in phonewave["binaries"].items()})
     config = "usr/lib/tmpfiles.d/piano-crosvm.conf"
     files[config] = sha256(ROOT / "runtime/crosvm/piano-crosvm.conf")
     for name, digest in files.items():
@@ -634,7 +638,7 @@ def main():
     # 指纹的 PAM 接入。fprintd-pam 只提供模块，Fedora 上要 authselect 选上
     # with-fingerprint 才会写进 system-auth；不选时锁屏、登录与 sudo 都只认
     # 口令，`fprintd-verify` 单独能跑也没用。local 档支持这个 feature。
-    if (root / "usr/bin/authselect").is_file():
+    if (root / "usr/bin/authselect").is_file() and (root / "usr/lib64/security/pam_fprintd.so").is_file():
         chroot(root, "authselect", "select", "local", "with-fingerprint", "--force")
     # 自动登录的落盘文件由桌面档决定（GDM custom.conf / SDDM autologin /
     # greetd config.toml），这里不再写死 GDM 那一种。

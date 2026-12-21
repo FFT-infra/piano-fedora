@@ -1005,6 +1005,17 @@
       "reason": "其测试组织方式可参考",
       "reference_commit": "9a511d824abbe5ef7825c930c8b53af6e4027c15",
       "reference_date": "2026-10-27"
+    },
+    {
+      "repo": "denialwm/phonewave",
+      "ref": "main",
+      "category": "硬件伴随服务",
+      "role": "Denial 生态高通设备硬件服务集（usb-sleep-inhibit、screen-record、battery-stats）",
+      "decision": "consume",
+      "lock_key": "phonewave",
+      "reason": "为 piano 提供 USB 数据主机防休眠、Wayland DMA-BUF 录屏与电池功耗统计服务",
+      "reference_commit": "0e793453f0e4241d845fc57aaf213355ba1504d4",
+      "reference_date": "2026-12-22"
     }
   ],
   "checked_date": "2026-11-22"

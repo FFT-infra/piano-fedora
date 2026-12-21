@@ -1,9 +1,23 @@
 #!/bin/sh
-# Persist the current time for piano-clock-restore. Never persist a bogus past
-# time: a device that boots in 1970 must not overwrite a good stamp.
+# Persist wall-clock epoch alongside PMIC rtc0 epoch for piano-clock-restore.
+# Never persist a bogus past time: a device that boots in 1970 must not
+# overwrite a valid stamp.
 set -eu
+RTC=/sys/class/rtc/rtc0/since_epoch
 now=$(date -u +%s)
 [ "$now" -gt 1735689600 ] || exit 0
+rtc_now=""
+if [ -r "$RTC" ]; then
+    candidate=$(cat "$RTC" 2>/dev/null || echo "")
+    case "$candidate" in
+        ''|*[!0-9]*) ;;
+        *) rtc_now="$candidate" ;;
+    esac
+fi
 mkdir -p /var/lib/piano-clock
-printf '%s\n' "$now" > /var/lib/piano-clock/.last.tmp
+if [ -n "$rtc_now" ]; then
+    printf '%s %s\n' "$now" "$rtc_now" > /var/lib/piano-clock/.last.tmp
+else
+    printf '%s\n' "$now" > /var/lib/piano-clock/.last.tmp
+fi
 mv /var/lib/piano-clock/.last.tmp /var/lib/piano-clock/last

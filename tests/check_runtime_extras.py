@@ -16,7 +16,8 @@ lock = json.loads((ROOT / "sources.lock.json").read_text())["sources"]
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     paths = {"crosvm": ["usr/bin/crosvm"],
-             "librevm": ["usr/bin/" + n for n in ("librevm", "librevm-daemon", "librevm-gui")]}
+             "librevm": ["usr/bin/" + n for n in ("librevm", "librevm-daemon", "librevm-gui")],
+             "phonewave": ["usr/bin/" + n for n in ("screen-record", "battery-statsd", "battery-stats")]}
     for items in paths.values():
         for name in items:
             p = root / name
@@ -33,6 +34,8 @@ with tempfile.TemporaryDirectory() as tmp:
     extras["librevm"].update(adapter_sha256=m.sha256(ROOT / "runtime/librevm/fedora.patch"),
         cargo_lock_sha256=m.sha256(ROOT / "runtime/librevm/Cargo.lock"),
         binaries={Path(n).name: m.sha256(root / n) for n in paths["librevm"]})
+    extras["phonewave"].update(
+        binaries={Path(n).name: m.sha256(root / n) for n in paths["phonewave"]})
     relative = "usr/lib/tmpfiles.d/piano-crosvm.conf"
     (root / relative).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / "runtime/crosvm/piano-crosvm.conf", root / relative)

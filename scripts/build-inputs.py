@@ -72,7 +72,7 @@ CHAINS = {
     "rpms": {
         "locks": [
             "sunuefi", "linux-piano", "dtc", "piano-firmware", "piano-sensors",
-            "fastrpc", "librevm", "crosvm", "piano-integration",
+            "fastrpc", "librevm", "crosvm", "piano-integration", "phonewave",
         ],
         # build-rpms.sh 会把下面几个脚本与 initramfs 片段打进 RPM 载荷。
         "paths": [
@@ -98,7 +98,7 @@ CHAINS = {
     "runtime": {
         "locks": [
             "sunuefi", "linux-piano", "fastrpc", "piano-sensors",
-            "librevm", "crosvm", "piano-integration",
+            "librevm", "crosvm", "piano-integration", "phonewave",
         ],
         "paths": [
             "packages",

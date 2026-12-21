@@ -1,14 +1,45 @@
 #!/bin/sh
-# Boot-time clock floor. This device's PMIC RTC reads 1970 and refuses set_time
-# (rtc-pm8xxx gates writes behind the allow-set-time DT property), so the clock
-# starts in the past and rpm/dnf signature checks fail before NTP can help.
+# Boot-time clock restore with PMIC RTC delta tracking.
+# This device's PMIC RTC (rtc-pm8xxx) starts from an arbitrary read-only epoch
+# because allow-set-time is disabled. By saving "<wall_epoch> <rtc_epoch>" on
+# shutdown/sync, we add the elapsed rtc0 delta on next boot so offline time
+# stays accurate; legacy single-number stamps still work as a floor.
 set -eu
 STAMP=/var/lib/piano-clock/last
+RTC=/sys/class/rtc/rtc0/since_epoch
+MIN_EPOCH=1735689600
+MAX_DELTA=315360000
+
 [ -r "$STAMP" ] || exit 0
-saved=$(cat "$STAMP" 2>/dev/null || echo 0)
-case "$saved" in ''|*[!0-9]*) exit 0 ;; esac
+read -r saved_wall saved_rtc < "$STAMP" 2>/dev/null || exit 0
+case "$saved_wall" in ''|*[!0-9]*) exit 0 ;; esac
+[ "$saved_wall" -gt "$MIN_EPOCH" ] || exit 0
+
+saved="$saved_wall"
+mode="floor"
+if [ -n "${saved_rtc:-}" ] && [ -r "$RTC" ]; then
+    case "$saved_rtc" in
+        *[!0-9]*) ;;
+        *)
+            now_rtc=$(cat "$RTC" 2>/dev/null || echo "")
+            case "$now_rtc" in
+                ''|*[!0-9]*) ;;
+                *)
+                    if [ "$now_rtc" -ge "$saved_rtc" ]; then
+                        delta=$((now_rtc - saved_rtc))
+                        if [ "$delta" -le "$MAX_DELTA" ]; then
+                            saved=$((saved_wall + delta))
+                            mode="rtc-offset(+${delta}s)"
+                        fi
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+fi
+
 now=$(date -u +%s)
-if [ "$saved" -gt 1735689600 ] && [ "$saved" -gt "$now" ]; then
-  date -u -s "@$saved"
-  logger -t piano-clock "restored clock floor to $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if [ "$saved" -gt "$now" ]; then
+    date -u -s "@$saved"
+    logger -t piano-clock "restored clock ($mode) to $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi

@@ -23,7 +23,9 @@ def checked_copy(sources, name, output):
     if git("rev-parse", "HEAD") != lock["commit"] or git("status", "--porcelain"):
         raise ValueError("extra runtime source is dirty or not pinned: " + name)
     target = output / (name + "-source")
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns(".git", "target", "build"))
+    # phonewave tracks device rootfs symlinks pointing to target-only paths.
+    shutil.copytree(source, target, symlinks=True,
+                    ignore=shutil.ignore_patterns(".git", "target", "build"))
     return source, target, lock
 
 
@@ -61,6 +63,30 @@ def build(sources, output, package, put, sha256, run):
     run(["cargo", "test", "--locked", "-p", "librevm-core", "-p", "librevm-ctl"], cwd=source, env=env)
     run(["cargo", "build", "--locked", "--release", "--workspace"], cwd=source, env=env)
     proofs["librevm"] = package_librevm(source, build, output, pin, patch, package, put, sha256)
+
+    _, source, pin = checked_copy(sources, "phonewave", output)
+    pw_build = output / "phonewave-target"
+    pw_env = dict(os.environ, CARGO_TARGET_DIR=str(pw_build),
+                  CARGO_BUILD_JOBS=os.environ.get("PIANO_BUILD_JOBS", "2"))
+    rec_src = source / "services/screen/screen-record"
+    bat_src = source / "services/power/battery-stats"
+    run(["cargo", "build", "--locked", "--release"], cwd=rec_src, env=pw_env)
+    run(["cargo", "build", "--locked", "--release"], cwd=bat_src, env=pw_env)
+    pw_payload = output / "phonewave-payload"
+    put(pw_build / "release/screen-record", pw_payload / "usr/bin/screen-record", True)
+    put(pw_build / "release/battery-statsd", pw_payload / "usr/bin/battery-statsd", True)
+    put(pw_build / "release/battery-stats", pw_payload / "usr/bin/battery-stats", True)
+    put(bat_src / "packaging/battery-statsd.service",
+        pw_payload / "usr/lib/systemd/system/battery-statsd.service")
+    put(bat_src / "LICENSE", pw_payload / "usr/share/licenses/piano-phonewave/LICENSE")
+    package("piano-phonewave", pw_payload, output, version="0.1.0", release="1",
+            requires=("ffmpeg-piano", "mesa-libEGL", "mesa-libgbm"),
+            license_expression="MIT")
+    proofs["phonewave"] = {
+        "commit": pin["commit"],
+        "binaries": {name: sha256(pw_build / "release" / name)
+                     for name in ("screen-record", "battery-statsd", "battery-stats")},
+    }
     for name, proof in proofs.items():
         proof["device_tested"] = False
     (output / "extras-manifest.json").write_text(json.dumps(proofs, indent=2) + "\n")

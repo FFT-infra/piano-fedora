@@ -11,6 +11,7 @@
       "gnome-control-center",
       "dconf",
       "pipewire",
+      "pipewire-utils",
       "wireplumber",
       "iio-sensor-proxy",
       "fprintd",
@@ -54,6 +55,7 @@
       "dolphin",
       "konsole",
       "pipewire",
+      "pipewire-utils",
       "wireplumber",
       "iio-sensor-proxy",
       "mesa-piano-vulkan-drivers",
@@ -118,6 +120,7 @@
       "mesa-piano-libGL",
       "mesa-piano-libEGL",
       "pipewire",
+      "pipewire-utils",
       "wireplumber",
       "iio-sensor-proxy"
     ],
@@ -166,6 +169,7 @@
       "mesa-piano-libGL",
       "mesa-piano-libEGL",
       "pipewire",
+      "pipewire-utils",
       "wireplumber",
       "iio-sensor-proxy"
     ],
@@ -205,6 +209,7 @@
     "dnf_packages": [
       "denial",
       "denial-flutter-engine",
+      "denial-plugin-manager",
       "greetd",
       "tuigreet",
       "foot",
