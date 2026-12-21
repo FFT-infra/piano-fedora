@@ -23,15 +23,15 @@
     "binaries": ["mesa-piano-dri-drivers", "ffmpeg-piano"]
   },
   "extras": {
-    "order": ["gtk3", "kwin", "mutter", "gdm", "gnome-settings-daemon-piano",
+    "order": ["gtk3", "mutter", "gdm", "gnome-settings-daemon-piano",
               "gnome-control-center", "piano-gnome-extras", "piano-kde-extras"],
-    "desktop": ["gnome-settings-daemon-piano", "kwin", "gtk3", "mutter", "gdm",
+    "desktop": ["gnome-settings-daemon-piano", "gtk3", "mutter", "gdm",
                 "gnome-control-center"],
     "meta": ["piano-gnome-extras", "piano-kde-extras"],
     "depends": {
-      "piano-gnome-extras": ["gtk3", "kwin", "mutter", "gdm",
+      "piano-gnome-extras": ["gtk3", "mutter", "gdm",
                              "gnome-settings-daemon-piano", "gnome-control-center"],
-      "piano-kde-extras": ["gtk3", "kwin", "mutter", "gdm",
+      "piano-kde-extras": ["gtk3", "mutter", "gdm",
                            "gnome-settings-daemon-piano"]
     }
   }

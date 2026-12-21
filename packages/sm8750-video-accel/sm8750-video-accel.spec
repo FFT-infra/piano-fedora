@@ -1,12 +1,12 @@
 %global debug_package %{nil}
 
 Name:           sm8750-video-accel
-Version:        1.1.1
+Version:        1.2.0
 Release:        1%{?dist}
 Summary:        Qualcomm Iris (SM8750) V4L2 stateful VA-API driver backend
 License:        MIT
-URL:            https://github.com/radxa-pkg/libva-v4l2
-Source0:        https://github.com/radxa-pkg/libva-v4l2/archive/0980a1decf26d34c9aa71cd0a4a0d25703a7a17f/qcom-va-driver-0980a1decf26d34c9aa71cd0a4a0d25703a7a17f.tar.gz
+URL:            https://github.com/radxa-pkg/qcom-va-driver
+Source0:        https://github.com/radxa-pkg/qcom-va-driver/archive/f71edf3e38431fc23644f52c6f9db9772535cbe6/qcom-va-driver-f71edf3e38431fc23644f52c6f9db9772535cbe6.tar.gz
 
 ExclusiveArch:  aarch64
 
@@ -38,7 +38,7 @@ entrypoints (H.264, HEVC Main, HEVC Main10, VP9, AV1) for Chromium, Firefox,
 ffmpeg, and Sunshine streaming on Xiaomi Pad 8 Pro (piano).
 
 %prep
-%autosetup -n qcom-va-driver-0980a1decf26d34c9aa71cd0a4a0d25703a7a17f
+%autosetup -n qcom-va-driver-f71edf3e38431fc23644f52c6f9db9772535cbe6
 
 %build
 # 交付的驱动必须自带编码入口。2026-10-15 装过一个只声明 VLD 的后端，ffmpeg
@@ -75,6 +75,10 @@ test "$(readlink %{buildroot}%{_libdir}/dri/msm_drv_video.so)" = qcom_drv_video.
 %{_libdir}/dri/v4l2_drv_video.so
 
 %changelog
+* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 1.2.0-1
+- 跟上上游 f71edf3e（v1.2.0+）：支持 P010 HEVC Main10 编码、编码中动态调整 fps 与码率、
+  H.264 初始 I 帧要求及非对齐导入复制修复
+
 * Fri Nov 06 2026 FFT-infra <dev@piano.invalid> - 1.1.1-1
 - 跟上上游 0980a1de：项目改名 qcom-va-driver，驱动模块变成 qcom_drv_video.so，
   msm 与 v4l2 两个别名由上游安装；本轮明确关闭 CDSP 与 Vulkan VPP 后端

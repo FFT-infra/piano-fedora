@@ -20,8 +20,8 @@ fi
 cat <<'EOF'
 Extras removed. To return same-name packages to Fedora's versions, run:
 
-  dnf distro-sync --repo fedora --dry-run kwin gtk3 mutter gdm
-  dnf distro-sync --repo fedora kwin gtk3 mutter gdm
+  dnf distro-sync --repo fedora --dry-run gtk3 mutter gdm gnome-control-center
+  dnf distro-sync --repo fedora gtk3 mutter gdm gnome-control-center
   dnf swap gnome-settings-daemon-piano gnome-settings-daemon --repo fedora
 
 Run the dry-run first; it prints every package the sync would change.

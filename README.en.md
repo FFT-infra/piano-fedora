@@ -32,7 +32,7 @@ Legend: ✅ Verified on device | ⚠️ Partially working (see notes) | ❌ Not 
 | Stylus | ⚠️ | Type 29 pressure (0-1), tilt, and coordinates work; side buttons and magnetic attachment unimplemented, see [stylus notes](docs/known-issues.md#手写笔) |
 | Fingerprint | ⚠️ | Ships `piano-fingerprint` / `piano-libfprint` (Goodix TEE path), isolated from Android templates; enrolment and unlock unverified on current image, see [fingerprint notes](docs/known-issues.md#指纹红外与-hdr) |
 | IR blaster | ✅ | `/dev/lirc0` and `ir-spi` ready for `ir-ctl` transmission |
-| HDR | ⚠️ | HDR10 and BT.2020 DPU output active; patched KWin restores backlight on exit; colour accuracy not instrument-measured, see [HDR notes](docs/known-issues.md#hdr) |
+| HDR | ⚠️ | HDR10 and BT.2020 DPU output active; Fedora `kwin 6.8.4+` includes the HDR-exit backlight restore fix; colour accuracy not instrument-measured, see [HDR notes](docs/known-issues.md#hdr) |
 
 ## Desktops
 
@@ -48,14 +48,13 @@ All five profiles share the kernel, ESP, and installer scripts, differing only i
 
 ### Optional extras
 
-Default images ship stock Fedora desktop packages. For ambient-light auto-brightness, KWin HDR backlight restore, and related desktop patches, enable the opt-in `xinyang26/piano-fedora-extras` repo documented in [COPR repository](docs/copr-repository.md#可选的-extras-软件源):
+Default images ship stock Fedora desktop packages. For ambient-light auto-brightness, X11 stylus fixes, and related desktop patches, enable the opt-in `xinyang26/piano-fedora-extras` repo documented in [COPR repository](docs/copr-repository.md#可选的-extras-软件源):
 
 | Feature | Profiles | Package & change |
 | --- | --- | --- |
 | Ambient auto-brightness & keyboard backlight hotplug | GNOME | `gnome-settings-daemon-piano` applies stock lux curve and refreshes keyboard backlight |
 | Stylus input in X11 apps | All five | `gtk3` fixes XI2 tool atom lookup |
-| GNOME touch/KMS crash & startup guards | GNOME | `mutter` guards empty gamma LUT/touch grabs; `gdm` waits for KMS connector; `gnome-control-center` waits for `fprintd` verify |
-| Backlight restore after exiting HDR | KDE | `kwin` resets brightness after HDR disable |
+| GNOME KMS & startup guards | GNOME | `mutter` guards empty gamma LUT; `gdm` waits for KMS connector; `gnome-control-center` waits for `fprintd` verify |
 
 ## Install
 

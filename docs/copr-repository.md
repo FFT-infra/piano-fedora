@@ -69,13 +69,12 @@ sudo dnf install --allowerasing mesa-piano-vulkan-drivers mesa-piano-libGL \
 | 包名 | 说明 |
 | --- | --- |
 | `gnome-settings-daemon-piano` | 改名重建，带原厂自动亮度曲线、键盘背光热插拔与启动锁屏同步补丁 |
-| `kwin` | `Release` 带 `.piano1`，修复退出 HDR/广色域后背光不回落 |
 | `gtk3` | `Release` 带 `.piano1`，修复 X11 应用下的 XI2 手写笔工具原子查询 |
-| `mutter` | `Release` 带 `.piano1`，增加空 KMS gamma LUT 与取消触摸 grab 守卫 |
+| `mutter` | `Release` 带 `.piano1`，增加空 KMS gamma LUT 守卫（取消触摸 grab 修复已随 51.2 进上游） |
 | `gdm` | `Release` 带 `.piano1`，登录前等待 KMS connector 就绪（仅 GNOME） |
 | `gnome-control-center` | `Release` 带 `.piano1`，指纹录入前等待 `fprintd` 验证动作结束（仅 GNOME） |
-| `piano-gnome-extras` | noarch meta，拉入 GSD/GTK3/mutter 并写入 `20-piano-ambient` 开启自动亮度 |
-| `piano-kde-extras` | noarch meta，拉入 KWin 与 GTK3 |
+| `piano-gnome-extras` | noarch meta，拉入 GSD/GTK3/mutter/控制中心并写入 `20-piano-ambient` 开启自动亮度 |
+| `piano-kde-extras` | noarch meta，拉入 GTK3（KWin 退出 HDR 背光恢复已随 Fedora `kwin 6.8.4` 进上游） |
 
 启用并安装（`priority=1` 确保同名包优先于 Fedora 官方更高小版本；升级原有同名包后再装 meta）：
 
@@ -83,12 +82,12 @@ sudo dnf install --allowerasing mesa-piano-vulkan-drivers mesa-piano-libGL \
 sudo dnf copr enable -y xinyang26/piano-fedora-extras
 sudo dnf config-manager setopt \
   'copr:copr.fedorainfracloud.org:xinyang26:piano-fedora-extras'.priority=1
-sudo dnf upgrade kwin gtk3 mutter gdm gnome-control-center
+sudo dnf upgrade gtk3 mutter gdm gnome-control-center
 sudo dnf install --allowerasing piano-gnome-extras   # KDE 用户改为 piano-kde-extras
 sudo dconf update
 ```
 
-注意设了 `priority=1` 后，Fedora 官方对 `kwin`/`gtk3`/`mutter`/`gdm`/`gnome-control-center` 的上游更新会被遮住，需等 extras 按新 SRPM 重建。卸载回退：
+注意设了 `priority=1` 后，Fedora 官方对 `gtk3`/`mutter`/`gdm`/`gnome-control-center` 的上游更新会被遮住，需等 extras 按新 SRPM 重建。卸载回退：
 
 ```sh
 sudo dnf remove piano-gnome-extras piano-kde-extras

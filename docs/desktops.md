@@ -68,8 +68,8 @@ KWin 与输入默认设置落在 `piano` 用户目录下（装配时设好属主
 
 | 桌面 | meta 包或升级项 | 包含组件 | 提供的能力 |
 | --- | --- | --- | --- |
-| GNOME | `piano-gnome-extras`，另按需升级 `gdm`、`gnome-control-center` | `gnome-settings-daemon-piano`、`gtk3`、`mutter`、`gdm`、`gnome-control-center` | `20-piano-ambient` 开启原厂曲线自动亮度、键盘背光热插拔、X11 手写笔 XI2 修复、mutter 触摸/gamma 守卫、gdm 等 KMS connector 就绪、控制中心指纹等待 |
-| KDE | `piano-kde-extras` | `kwin`、`gtk3` | 修复退出 HDR/广色域后背光停在最大值的问题、X11 手写笔 XI2 修复 |
+| GNOME | `piano-gnome-extras`，另按需升级 `gdm`、`gnome-control-center` | `gnome-settings-daemon-piano`、`gtk3`、`mutter`、`gdm`、`gnome-control-center` | `20-piano-ambient` 开启原厂曲线自动亮度、键盘背光热插拔、X11 手写笔 XI2 修复、mutter 空 gamma 守卫、gdm 等 KMS connector 就绪、控制中心指纹等待 |
+| KDE | `piano-kde-extras` | `gtk3` | X11 手写笔 XI2 修复（KWin 退出 HDR 背光恢复已随 Fedora `kwin 6.8.4` 进上游） |
 
 实机已验证自动亮度（`gsd-power` 加载 `piano.ini`，随 8-2527 lux 环境光平滑调整 `ktz8866-backlight`）与 KDE HDR 退出恢复背光；键盘背光热插拔与睡眠恢复尚需更多外设测试。
 

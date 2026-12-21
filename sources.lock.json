@@ -74,13 +74,13 @@
     "crosvm": {
       "url": "https://github.com/google/crosvm.git",
       "ref": "main",
-      "commit": "c41a3d34c2a0074262ae7f4630a5b45f7cb586ad",
+      "commit": "faa77b6862dc1b1acc43a5a516a44e7fdd64cd26",
       "role": "带 Gunyah、virtio-net 后端的原生 VMM"
     },
     "iris-vaapi": {
       "url": "https://github.com/radxa-pkg/qcom-va-driver.git",
       "ref": "master",
-      "commit": "0980a1decf26d34c9aa71cd0a4a0d25703a7a17f",
+      "commit": "f71edf3e38431fc23644f52c6f9db9772535cbe6",
       "role": "Qualcomm Iris stateful V4L2 VA-API 后端（上游已改名 qcom-va-driver）：H.264/HEVC/AV1 硬解与编码；phxinyang/qualcomm-iris-vaapi 只有解码 entrypoint，会覆盖它"
     },
     "piano-integration": {

@@ -35,7 +35,7 @@ def load_module():
 
 def test_package_table(module):
     assert {entry["source"] for entry in module.PACKAGES} == {
-        "gnome-settings-daemon", "kwin", "gtk3", "mutter", "gdm",
+        "gnome-settings-daemon", "gtk3", "mutter", "gdm",
         "gnome-control-center"}
     for entry in module.PACKAGES:
         name = entry["source"]
@@ -59,10 +59,8 @@ def test_package_table(module):
     assert len(gsd["patches"]) == 3, gsd["patches"]
     gtk3 = next(e for e in module.PACKAGES if e["source"] == "gtk3")
     assert set(gtk3["desktops"]) == {"gnome", "kde", "niri", "hyprland"}
-    kwin = next(e for e in module.PACKAGES if e["source"] == "kwin")
-    assert kwin["desktops"] == ("kde",)
     mutter = next(e for e in module.PACKAGES if e["source"] == "mutter")
-    assert mutter["desktops"] == ("gnome",) and len(mutter["patches"]) == 2
+    assert mutter["desktops"] == ("gnome",) and len(mutter["patches"]) == 1
     assert set(mutter["required"]) == {"mutter", "mutter-common"}
     gdm = next(e for e in module.PACKAGES if e["source"] == "gdm")
     assert gdm["desktops"] == ("gnome",) and len(gdm["patches"]) == 2
@@ -99,7 +97,7 @@ Requires:       %{name}%{?_isa} = %{version}-%{release}
 def test_gsd_spec_rewrite(module):
     rewritten = module.adapt_gsd(GSD_SPEC)
     assert "Name:           gnome-settings-daemon-piano" in rewritten
-    assert "Release:        3.piano1%{?dist}" in rewritten
+    assert "Release:        4.piano1%{?dist}" in rewritten
     assert "Patch0:        piano-ambient-profile.patch" in rewritten
     assert "Patch1:        piano-keyboard-backlight.patch" in rewritten
     assert "Patch2:        piano-screensaver-state.patch" in rewritten
@@ -115,30 +113,24 @@ def test_gsd_spec_rewrite(module):
     assert "Conflicts:      gnome-settings-daemon%{?_isa}" in rewritten
     assert "Provides:       gnome-settings-daemon-devel = %{version}-%{release}" in rewritten
     assert "Obsoletes:      gnome-settings-daemon-devel < %{version}-%{release}" in rewritten
-    final = module.add_changelog(rewritten, "51.1", "3.piano1", "note")
-    assert "* Wed Nov 11 2026 FFT-infra <dev@piano.invalid> - 51.1-3.piano1" in final
-    assert final.count("* Wed Nov 11 2026") == 1
+    final = module.add_changelog(rewritten, "51.1", "4.piano1", "note")
+    assert "* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 51.1-4.piano1" in final
+    assert final.count("* Mon Dec 21 2026") == 1
 
 
 def test_same_name_specs(module):
-    kwin = module.adapt_kwin(
-        "Name:    kwin\nRelease: 1%{?dist}\nPatch0: upstream.patch\n"
-        "%prep\n%changelog\n")
-    assert "Release: 1.piano1%{?dist}" in kwin
-    assert "Patch1:        piano-kwin-hdr.patch" in kwin
     gtk3 = module.adapt_gtk3(
         "Name:    gtk3\nRelease: %autorelease\n"
         "Patch0: first.patch\nPatch1: second.patch\n%prep\n%changelog\n")
-    assert "Release: 7.piano1%{?dist}" in gtk3
+    assert "Release: 8.piano1%{?dist}" in gtk3
     assert "Patch2:        piano-gtk3-xi2.patch" in gtk3
     mutter = module.adapt_mutter(
         "Name:    mutter\nRelease:       %autorelease\n%prep\n%changelog\n")
-    assert "Release:       2.piano1%{?dist}" in mutter
+    assert "Release:       1.piano1%{?dist}" in mutter
     assert "Patch0:        piano-mutter-kms-gamma.patch" in mutter
-    assert "Patch1:        piano-mutter-touch-cancel.patch" in mutter
     gdm = module.adapt_gdm(
         "Name:    gdm\nRelease:        %autorelease\n%prep\n%changelog\n")
-    assert "Release:        2.piano1%{?dist}" in gdm
+    assert "Release:        1.piano1%{?dist}" in gdm
     assert "Patch0:        piano-gdm-kms-connectors.patch" in gdm
     assert "Patch1:        piano-gdm-reauthentication-close.patch" in gdm
     # Fedora 的 gdm 用三个无编号 Patch:，rpm 按顺序编成 0..2；我们的补丁
@@ -154,7 +146,6 @@ def test_same_name_specs(module):
 def test_rewrites_refuse_drifted_specs(module):
     for call, spec in (
             (module.adapt_gsd, GSD_SPEC.replace("Name:           gnome-settings-daemon\n", "")),
-            (module.adapt_kwin, "Release: 2%{?dist}\n%prep\n%changelog\n"),
             (module.adapt_gtk3, "Release: 6%{?dist}\n%prep\n%changelog\n"),
             (module.adapt_mutter, "Release:       1%{?dist}\n%prep\n%changelog\n"),
             (module.adapt_gdm, "Release:        2%{?dist}\n%prep\n%changelog\n")):
