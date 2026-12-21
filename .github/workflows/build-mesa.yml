@@ -29,12 +29,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Prepare the native builder and locked patches
+      - name: Prepare the native builder
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq podman zstd python3 git
-          python3 scripts/checkout-sources.py --output build/sources --mode graphics
 
       - name: Rebuild the Fedora source RPM with piano support
         run: |
@@ -46,8 +45,7 @@ jobs:
           sudo podman run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
             "registry.fedoraproject.org/fedora:$release" bash -euo pipefail -c '
               dnf -y install python3 rpm-build redhat-rpm-config dnf5-plugins git tar xz zstd
-              git config --global --add safe.directory /workspace/build/sources/sunuefi/upstream/piano-mesa-current
-              python3 scripts/build-fedora-mesa.py --sunuefi build/sources/sunuefi --output build/mesa
+              python3 scripts/build-fedora-mesa.py --output build/mesa
             '
 
       - name: Package the verified runtime RPMs

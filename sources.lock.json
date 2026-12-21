@@ -41,12 +41,6 @@
       "commit": "05fc37c09ca8146eecfc4920f8485479db140ae5",
       "role": "设备固件。厂商未确认再分发许可，只按设备所有者自用分发，源树不入库；见 NOTICE"
     },
-    "piano-mesa": {
-      "url": "https://github.com/blu-sharky/piano-mesa.git",
-      "ref": "main",
-      "commit": "a89c1e46eef3e161520b084479928aaa5a8e8732",
-      "role": "Adreno 830 用户态 Mesa 补丁"
-    },
     "piano-sensors": {
       "url": "https://github.com/blu-sharky/piano-sensors.git",
       "ref": "main",
@@ -88,12 +82,6 @@
       "ref": "main",
       "commit": "d9aa8fb1cf91e45224244726a5d639f45e5538e2",
       "role": "固定的手指处理核心、校准提取器和相机 NEON 转换；保留 SunUEFI 的唯一读帧与手写笔所有者"
-    },
-    "uperf": {
-      "url": "https://github.com/code002-2/uperf-linux.git",
-      "ref": "main",
-      "commit": "edfb14a235c3708b4e9627c819dc28c68596d0f1",
-      "role": "没有包再用它。条目留着是因为 scripts/checkout-sources.py 的 device 模式还按它取源，那个脚本是 mesa 与 ffmpeg 两条链的输入，改它会让两条链整条重编；两条链下次重编时连同取源一起删"
     }
   }
 }

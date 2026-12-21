@@ -43,14 +43,14 @@ CHAINS = {
         ],
         "upstream": [],
     },
-    # Mesa：补丁来自锁定的 piano-mesa，SRPM 与改法写在脚本里。
+    # Mesa：A830v1 已进 26.3 上游，补丁全部落在 patches/mesa/，SRPM 与改法写在脚本里。
     "mesa": {
-        "locks": ["piano-mesa"],
+        "locks": [],
         "paths": [
             "product.json",
+            "patches/mesa",
             "scripts/build-fedora-mesa.py",
             "scripts/piano_artifacts.py",
-            "scripts/checkout-sources.py",
             ".github/workflows/build-mesa.yml",
         ],
         "upstream": [],
