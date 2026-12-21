@@ -160,11 +160,9 @@ QUPv3 SPI 上的红外发射器经 `ir_spi` 暴露 `/dev/lirc0`，可通过 `ir-
 
 ## Denial 桌面
 
-`denial` 与 `denial-flutter-engine` 在构建镜像时直接从上游 `packages.denialwm.org` 的 Fedora 44 仓库安装（Fedora 45 尚无上游仓库），[不钉版本](desktops.md#第三方软件源)，`v45.11` 的 `denial` 镜像装到的是 `0.6.10-1`。这两个包不进本仓库的 COPR，装好的系统里也没有 Denial 的源，`dnf upgrade` 不会更新它们。
+`denial` 与 `denial-flutter-engine` 直接从上游 `packages.denialwm.org` 的 Fedora `$releasever` 仓库安装，[不钉版本](desktops.md#第三方软件源)。两个包不进本仓库的 COPR；`denial` 档镜像写入 `/etc/yum.repos.d/denial.repo` 与 `/etc/pki/rpm-gpg/RPM-GPG-KEY-denial`，联网后可通过 `sudo dnf upgrade` 随上游升级（需要访问 `packages.denialwm.org`）。
 
-实机记录对应 `0.6.10-1`：参考平板就地升级到这个版本后重启，greetd 自动登录拉起 `deniald --start-locked`，`DSI-1` 以 3200×2136 输出，`systemctl --failed` 为空；GPUI/Vulkan 版 `denial-settings` 在会话里运行 5 秒未退出，这次启动以来 `coredumpctl` 没有记录。检查时会话处于锁屏，解锁后的界面操作没有记录；关机后的冷启动与直接刷入 `denial` 镜像的安装不在这份记录里，镜像装到别的版本时这份记录也不适用。
-
-`denial` 档没有自动旋转，原因见[桌面档](desktops.md#自动旋转)。
+实机记录对应 `0.7.6-1`：参考平板就地安装 `denial.repo` 并升级到 `0.7.6-1` 后，`denial-session --check` 识别 `card2` / `renderD128`（`adreno`，Vulkan/Impeller），greetd 拉起 `deniald --start-locked` 以 Vulkan 渲染 `DSI-1`（3200×2136）并认领 `iio-sensor-proxy` 方向传感器，`coredumpctl` 没有记录。检查时会话处于锁屏，解锁后的界面操作、物理自动旋转、关机冷启动以及直接刷入 `denial` 镜像的新装均未验收。
 
 ---
 

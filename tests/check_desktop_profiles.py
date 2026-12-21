@@ -167,18 +167,19 @@ def check_repo_args():
     swapped = piano_desktop.repo_args(context, {"copr-hyprland": "/tmp/copr-hyprland.gpg"})
     assert "--setopt=copr-hyprland.gpgkey=/tmp/copr-hyprland.gpg" in swapped, swapped
 
-    # Denial 走官方带签名的 DNF 仓库：路径固定到官方支持的 Fedora 44，
-    # key 按 sha256 钉住，RPM 仍要 gpgcheck。仓库元数据不验签：dnf5 在
-    # --installroot 下加载 repo_gpgcheck=1 的仓库会报 “Signing key not found”，
-    # 本地 key 路径还会被当成仓库源。key 本身在下载时按 sha256 核对，RPM
-    # 签名也仍然验，和 Hyprland 的 COPR 档保持同一信任级别。
-    denial = piano_desktop.load("denial", "44")
-    denial_args = piano_desktop.repo_args(denial)
-    assert any("denial,https://packages.denialwm.org/rpm/fedora/44/aarch64/"
-               in arg for arg in denial_args), denial_args
-    assert "--setopt=denial.gpgcheck=1" in denial_args, denial_args
-    assert "--setopt=denial.repo_gpgcheck=1" not in denial_args, denial_args
-    assert piano_desktop.gpgkey_pins(denial)[0][0] == "denial"
+    # Denial 走官方带签名的 DNF 仓库，路径按 $releasever 展开（上游已提供
+    # Fedora 44 与 45 源），key 按 sha256 钉住，RPM 仍要 gpgcheck。构建期
+    # 仓库元数据不验签：dnf5 在 --installroot 下加载 repo_gpgcheck=1 的仓库
+    # 会报 “Signing key not found”，本地 key 路径还会被当成仓库源。持久
+    # .repo 文件（stage_repos）则开启 repo_gpgcheck=1 并指向落盘公钥。
+    for rel in ("44", "45"):
+        denial = piano_desktop.load("denial", rel)
+        denial_args = piano_desktop.repo_args(denial)
+        assert any(f"denial,https://packages.denialwm.org/rpm/fedora/{rel}/aarch64/"
+                   in arg for arg in denial_args), denial_args
+        assert "--setopt=denial.gpgcheck=1" in denial_args, denial_args
+        assert "--setopt=denial.repo_gpgcheck=1" not in denial_args, denial_args
+        assert piano_desktop.gpgkey_pins(denial)[0][0] == "denial"
 
     # GNOME / KDE / niri 不启用任何第三方仓库。
     for desktop in ("gnome", "kde", "niri"):
@@ -186,6 +187,55 @@ def check_repo_args():
         assert piano_desktop.repo_args(plain) == [], (desktop,
                                                        piano_desktop.repo_args(plain))
         assert piano_desktop.gpgkey_pins(plain) == [], desktop
+        assert piano_desktop.repo_required(plain) == [], desktop
+
+
+def check_persistent_repo_staging():
+    """带 persist=true 的第三方仓库（Denial）把 .repo 与公钥落盘并进入根树校验。"""
+    denial = piano_desktop.load("denial", "45")
+    assert piano_desktop.repo_required(denial) == [
+        "etc/pki/rpm-gpg/RPM-GPG-KEY-denial",
+        "etc/yum.repos.d/denial.repo",
+    ], piano_desktop.repo_required(denial)
+    repo_text = piano_desktop.repo_files(denial)["etc/yum.repos.d/denial.repo"]
+    assert "baseurl=https://packages.denialwm.org/rpm/fedora/$releasever/$basearch/" in repo_text
+    assert "repo_gpgcheck=1" in repo_text
+    assert "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-denial" in repo_text
+    assert "skip_if_unavailable=True" in repo_text
+
+    # Hyprland 仍仅在构建期使用 --repofrompath，不写持久 .repo。
+    assert piano_desktop.repo_required(piano_desktop.load("hyprland", "45")) == []
+
+    original = DESKTOPS.read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary) / "root"
+        root.mkdir()
+        key = Path(temporary) / "denial.gpg"
+        key.write_bytes(b"denial fixture key")
+        digest = __import__("hashlib").sha256(key.read_bytes()).hexdigest()
+        data = json.loads(original)
+        data["denial"]["repos"][0]["gpgkey_sha256"] = digest
+        try:
+            DESKTOPS.write_text(json.dumps(data), encoding="utf-8")
+            ctx = piano_desktop.load("denial", "45")
+            staged = piano_desktop.stage_repos(root, ctx, {"denial": str(key)}, sudo_aware=False)
+            assert staged == [
+                "etc/pki/rpm-gpg/RPM-GPG-KEY-denial",
+                "etc/yum.repos.d/denial.repo",
+            ], staged
+            assert (root / "etc/pki/rpm-gpg/RPM-GPG-KEY-denial").read_bytes() == b"denial fixture key"
+            assert (root / "etc/yum.repos.d/denial.repo").read_text(encoding="utf-8") == repo_text
+            # 公钥哈希不匹配时拒绝落盘。
+            bad = Path(temporary) / "bad.gpg"
+            bad.write_bytes(b"tampered")
+            try:
+                piano_desktop.stage_repos(root, ctx, {"denial": str(bad)}, sudo_aware=False)
+            except piano_desktop.DesktopError as error:
+                assert "sha256 mismatch" in str(error), error
+            else:
+                raise AssertionError("tampered persistent repo key was staged")
+        finally:
+            DESKTOPS.write_text(original, encoding="utf-8")
 
 
 def check_gpgkeys_are_pinned():
@@ -686,6 +736,7 @@ def main():
     check_schema_is_enforced()
     check_vulkan_desktops_install_the_driver()
     check_repo_args()
+    check_persistent_repo_staging()
     check_gpgkeys_are_pinned()
     check_gpgkey_fetch_identifies_itself()
     check_greetd_desktops_stage_a_config_toml()
