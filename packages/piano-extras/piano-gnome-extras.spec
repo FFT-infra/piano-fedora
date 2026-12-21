@@ -2,7 +2,7 @@
 
 Name:           piano-gnome-extras
 Version:        0.1.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Optional GNOME desktop patches for Xiaomi Pad 8 Pro (piano)
 License:        MIT
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -21,7 +21,7 @@ Installs the optional GNOME extras for the Xiaomi Pad 8 Pro:
 - gnome-settings-daemon-piano with the piano ambient-light profile and
   keyboard backlight hotplug handling
 - gtk3 with the X11 XI2 tool-atom fix
-- mutter with the empty KMS gamma LUT and cancelled touch-grab guards
+- mutter with the empty KMS gamma LUT guard (cancelled touch-grab fix is upstream in 51.2)
 - gnome-control-center waiting for fingerprint verification to stop before
   starting an enrollment
 - gdm with the native KMS connector wait (upgrade it separately before
@@ -53,6 +53,9 @@ fi
 %{_datadir}/piano-extras/gnome
 
 %changelog
+* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 0.1.0-4
+- Rebase extras stack onto Fedora 45 GNOME 51.2 updates
+
 * Sun Nov 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-3
 - Pull in gnome-control-center with the fingerprint enrollment wait
 

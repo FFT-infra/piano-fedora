@@ -2,7 +2,7 @@
 
 对照上游 [Project SunUEFI](https://github.com/slwyts/Project-SunUEFI)（当前构建 pin 见 `sources.lock.json`），记录 Fedora 适配与上游在各子系统的对齐现状及关键技术分叉。
 
-表中标记为 extras 提供的桌面补丁（KDE HDR 背光恢复、自动亮度、键盘背光热插拔、GTK3 XI2、mutter 触摸/gamma 守卫、GDM connector 等待、GCC 指纹等待）位于可选仓库 `xinyang26/piano-fedora-extras`，默认镜像采用 Fedora 原版包。
+表中标记为 extras 提供的桌面补丁（自动亮度、键盘背光热插拔、GTK3 XI2、mutter 空 gamma 守卫、GDM connector 等待、GCC 指纹等待）位于可选仓库 `xinyang26/piano-fedora-extras`，默认镜像采用 Fedora 原版包（KWin 退出 HDR 背光恢复已进 Fedora `kwin 6.8.4`，mutter 取消触摸 grab 已进 `51.2`）。
 
 ## 子系统对齐状态
 

@@ -546,16 +546,15 @@ def make_extras(directory, *, status="PIANO_EXTRAS_BUILT_NOT_DEVICE_VERIFIED",
     (directory / "rpms").mkdir(parents=True)
     (directory / "srpms").mkdir()
     rows = {
-        "gnome-settings-daemon-piano": ("gnome-settings-daemon", "51.1", "3.piano1",
+        "gnome-settings-daemon-piano": ("gnome-settings-daemon", "51.1", "4.piano1",
                                         ["gnome"]),
-        "kwin": ("kwin", "6.8.3", release, ["kde"]),
-        "gtk3": ("gtk3", "3.24.52", "7.piano1", ["gnome", "kde"]),
-        "mutter": ("mutter", "51.1", "2.piano1", ["gnome"]),
-        "gdm": ("gdm", "51.1.1", "2.piano1", ["gnome"]),
-        "gnome-control-center": ("gnome-control-center", "51.1", "1.piano1",
+        "gtk3": ("gtk3", "3.24.52", release, ["gnome", "kde"]),
+        "mutter": ("mutter", "51.2", "1.piano1", ["gnome"]),
+        "gdm": ("gdm", "51.2", "1.piano1", ["gnome"]),
+        "gnome-control-center": ("gnome-control-center", "51.2.1", "2.piano1",
                                  ["gnome"]),
-        "piano-gnome-extras": ("piano-gnome-extras", "0.1.0", "3.fc45", ["gnome"]),
-        "piano-kde-extras": ("piano-kde-extras", "0.1.0", "1.fc45", ["kde"]),
+        "piano-gnome-extras": ("piano-gnome-extras", "0.1.0", "4.fc45", ["gnome"]),
+        "piano-kde-extras": ("piano-kde-extras", "0.1.0", "2.fc45", ["kde"]),
     }
     files, srpms, packages = {}, {}, {}
     for name, (source_name, version, rel, desktops) in rows.items():
@@ -606,15 +605,15 @@ def test_extras_contract(module, tmp):
     rejected(device_tested=True)
     rejected(release="3.fc45")
     rejected(source="gnome-settings-daemon-piano")
-    rejected(drop_file="kwin-6.8.3-4.piano1.fc45.aarch64.rpm")
+    rejected(drop_file="gtk3-3.24.52-4.piano1.fc45.aarch64.rpm")
 
 
 def test_extras_order(module):
-    assert module.EXTRAS_ORDER == ("gtk3", "kwin", "mutter", "gdm",
+    assert module.EXTRAS_ORDER == ("gtk3", "mutter", "gdm",
                                    "gnome-settings-daemon-piano",
                                    "gnome-control-center",
                                    "piano-gnome-extras", "piano-kde-extras")
-    for name in ("gtk3", "kwin", "mutter", "gdm", "gnome-settings-daemon-piano",
+    for name in ("gtk3", "mutter", "gdm", "gnome-settings-daemon-piano",
                  "gnome-control-center"):
         assert name not in module.REQUIRED
     assert module.EXTRAS_PROJECT == "xinyang26/piano-fedora-extras"

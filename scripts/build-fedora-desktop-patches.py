@@ -94,7 +94,7 @@ def add_patches(text, patch_names):
 
 
 def add_changelog(text, version, release, note):
-    entry = (f"* Wed Nov 11 2026 FFT-infra <dev@piano.invalid> - {version}-{release}\n"
+    entry = (f"* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - {version}-{release}\n"
              f"- {note}\n\n")
     return replace_once(text, "%changelog\n", "%changelog\n" + entry)
 
@@ -104,7 +104,7 @@ def adapt_gsd(text):
     text = replace_once(text, "Name:           gnome-settings-daemon\n",
                         "Name:           gnome-settings-daemon-piano\n")
     text = replace_once(text, "Release:        %autorelease\n",
-                        "Release:        3.piano1%{?dist}\n")
+                        "Release:        4.piano1%{?dist}\n")
     text = replace_once(
         text,
         "Source0:        https://download.gnome.org/sources/%{name}/"
@@ -137,27 +137,23 @@ def adapt_gsd(text):
                               "piano-screensaver-state.patch"])
 
 
-def adapt_kwin(text):
-    text = replace_once(text, "Release: 1%{?dist}\n", "Release: 1.piano1%{?dist}\n")
-    return add_patches(text, ["piano-kwin-hdr.patch"])
-
-
 def adapt_gtk3(text):
     text = replace_once(text, "Release: %autorelease\n",
-                        "Release: 7.piano1%{?dist}\n")
+                        "Release: 8.piano1%{?dist}\n")
     return add_patches(text, ["piano-gtk3-xi2.patch"])
 
 
 def adapt_mutter(text):
+    # 0003-wayland-touch-ignore-cancelled-grab.patch 已进入 Mutter 51.2 上游，
+    # 本包只保留空 KMS gamma LUT 守卫。
     text = replace_once(text, "Release:       %autorelease\n",
-                        "Release:       2.piano1%{?dist}\n")
-    return add_patches(text, ["piano-mutter-kms-gamma.patch",
-                              "piano-mutter-touch-cancel.patch"])
+                        "Release:       1.piano1%{?dist}\n")
+    return add_patches(text, ["piano-mutter-kms-gamma.patch"])
 
 
 def adapt_gdm(text):
     text = replace_once(text, "Release:        %autorelease\n",
-                        "Release:        2.piano1%{?dist}\n")
+                        "Release:        1.piano1%{?dist}\n")
     return add_patches(text, ["piano-gdm-kms-connectors.patch",
                               "piano-gdm-reauthentication-close.patch"])
 
@@ -165,7 +161,7 @@ def adapt_gdm(text):
 def adapt_gcc(text):
     """只加 release 后缀与补丁；包名与 Fedora 相同，靠 priority 选中。"""
     text = replace_once(text, "Release:        %autorelease\n",
-                        "Release:        1.piano1%{?dist}\n")
+                        "Release:        2.piano1%{?dist}\n")
     return add_patches(text, ["piano-fingerprint-wait.patch"])
 
 
@@ -174,11 +170,11 @@ PACKAGES = (
         "source": "gnome-settings-daemon",
         "binary": "gnome-settings-daemon-piano",
         "version": "51.1",
-        "release": "3.piano1",
+        "release": "4.piano1",
         "url": "https://kojipkgs.fedoraproject.org/packages/gnome-settings-daemon/"
-               "51.1/1.fc45/src/gnome-settings-daemon-51.1-1.fc45.src.rpm",
-        "srpm_sha256": "e528cb1b4e1fc4822ca3b11ab7c2cb28616e3fb92ce4f35a96cc6a2219363f72",
-        "spec_sha256": "d3385cda134cc36b618a6efd4ecdc87c7fe3d9d7a2158e9532f4fb788cbb92c9",
+               "51.1/2.fc45/src/gnome-settings-daemon-51.1-2.fc45.src.rpm",
+        "srpm_sha256": "c51efff3e8911f4e692658bd83434325732455e919e3424db4bf985c26ef5814",
+        "spec_sha256": "ec6324702bed660010732a8292152becbe8e1eb3c544fecc91e5209d924b89f5",
         "tarball_sha256": "e7de8d30ae2d63c7a9a21f8f0247219275cbc1d7f5ed09205e4a47642666f6ae",
         "patches": [
             ("gnome-settings-daemon/0001-power-optional-device-ambient-profile-51.patch",
@@ -204,38 +200,17 @@ PACKAGES = (
         "required": ("gnome-settings-daemon-piano",),
         "desktops": ("gnome",),
         "adapt": adapt_gsd,
-        "changelog": "Add the piano ambient-light profile and keyboard backlight hotplug",
-    },
-    {
-        "source": "kwin",
-        "binary": "kwin",
-        "version": "6.8.3",
-        "release": "1.piano1",
-        "url": "https://kojipkgs.fedoraproject.org/packages/kwin/6.8.3/1.fc45/src/"
-               "kwin-6.8.3-1.fc45.src.rpm",
-        "srpm_sha256": "ac625685b5f6b5b1df1ef1371551a49760148cfe5065a4e9aca798b17438ffb3",
-        "spec_sha256": "8f2b4c93602cbc9b2efef102e205cc2e33619fac8469fc61f9045e19e466f189",
-        "tarball_sha256": "fd5cb783f220ea4526a9afee2f72b582c3e87ef7f91b19bc5c7a6662ffe7fbdc",
-        "patches": [
-            ("kwin/6.6.5/0001-drm-restore-brightness-after-hdr.patch",
-             "c9fb27ad758fe01421fee30a8778a7b49a5ef58eb0a244b9b005be092a883672",
-             "piano-kwin-hdr.patch"),
-        ],
-        "runtime": ("kwin", "kwin-libs", "kwin-common"),
-        "required": ("kwin", "kwin-libs", "kwin-common"),
-        "desktops": ("kde",),
-        "adapt": adapt_kwin,
-        "changelog": "Restore the pre-HDR backlight when HDR is turned off",
+        "changelog": "Rebase piano ambient-light profile and keyboard backlight hotplug onto 51.1-2",
     },
     {
         "source": "gtk3",
         "binary": "gtk3",
         "version": "3.24.52",
-        "release": "7.piano1",
-        "url": "https://kojipkgs.fedoraproject.org/packages/gtk3/3.24.52/6.fc45/src/"
-               "gtk3-3.24.52-6.fc45.src.rpm",
-        "srpm_sha256": "0d8bb2424eefb86bf0735dd41f301b3434eab939cfb02f5d0e2f5f17841cc463",
-        "spec_sha256": "e52084a7332956a60d3981315886221fb37286ae6bd9e040826b860a13906ef1",
+        "release": "8.piano1",
+        "url": "https://kojipkgs.fedoraproject.org/packages/gtk3/3.24.52/7.fc45/src/"
+               "gtk3-3.24.52-7.fc45.src.rpm",
+        "srpm_sha256": "b7156a61e1a4c6e7779f179cbcefc933dce9f26d6191b3877019e7eb588f84b4",
+        "spec_sha256": "abb9166ee3d0c83ad37757607a0f55970af69db8b3991072f2d61fa7afed9f5f",
         "tarball_sha256": "80931fa472a77b9a164f6740e3c0b444fac6770054632d35a7ff9d679e5e7b9f",
         "patches": [
             ("gtk/3.24.52/0001-x11-use-device-display-for-tool-atoms.patch",
@@ -246,44 +221,40 @@ PACKAGES = (
         "required": ("gtk3", "gtk3-immodules", "gtk3-immodule-xim"),
         "desktops": ("gnome", "kde", "niri", "hyprland"),
         "adapt": adapt_gtk3,
-        "changelog": "Use the device display for XI2 tool atoms on X11",
+        "changelog": "Rebase XI2 tool-atom fix onto gtk3 3.24.52-7",
     },
     {
         "source": "mutter",
         "binary": "mutter",
-        "version": "51.1",
-        "release": "2.piano1",
-        "url": "https://kojipkgs.fedoraproject.org/packages/mutter/51.1/1.fc45/src/"
-               "mutter-51.1-1.fc45.src.rpm",
-        "srpm_sha256": "bc4d1b72b0ae0c0ae8a8c7de4fc648faccc93716fa6deda91237b55062bc8c41",
-        "spec_sha256": "3eae50962d75dcf031796ee3d1e7846cd0c8e2ed841e11712a18122d5d612c9a",
-        "tarball_sha256": "0d311d87901dbcb94518fb89304febe30852ce5d8a4befa9f87e85c68eceefde",
+        "version": "51.2",
+        "release": "1.piano1",
+        "url": "https://kojipkgs.fedoraproject.org/packages/mutter/51.2/1.fc45/src/"
+               "mutter-51.2-1.fc45.src.rpm",
+        "srpm_sha256": "aac9abf3dac3dc2b4bb39dfd9045fb2fcc0f2568b5ee3eb4e4e28c7f54729a14",
+        "spec_sha256": "2058ca72497003af37257a3947d52af2bce25984b1558b3fe6afaa6006395ac4",
+        "tarball_sha256": "6dbdcb65e7ee8b7821ca97875347d804ba9207720169eba307a321f025181b3d",
         "patches": [
             ("linux/desktops/gnome/patches/mutter/"
              "0001-kms-empty-gamma-bypass.patch",
              "c9c3bf53ca666aa85e7208aa59d422ad4ab0543b52c97cb8a46df3a644f4d974",
              "piano-mutter-kms-gamma.patch"),
-            ("linux/desktops/gnome/patches/mutter/"
-             "0003-wayland-touch-ignore-cancelled-grab.patch",
-             "c4d7b5ad80d120a1e66af9f1c0c72b2e8fb12ea6c5581e3eb5e264907a5b368a",
-             "piano-mutter-touch-cancel.patch"),
         ],
         "runtime": ("mutter", "mutter-common"),
         "required": ("mutter", "mutter-common"),
         "desktops": ("gnome",),
         "adapt": adapt_mutter,
-        "changelog": "Treat a zero-sized KMS gamma LUT as bypass, and ignore cancelled touch grabs instead of dereferencing the cleared focus surface",
+        "changelog": "Rebase onto mutter 51.2; keep empty KMS gamma LUT bypass (cancelled touch-grab fix is now upstream)",
     },
     {
         "source": "gdm",
         "binary": "gdm",
-        "version": "51.1.1",
+        "version": "51.2",
         "release": "1.piano1",
-        "url": "https://kojipkgs.fedoraproject.org/packages/gdm/51.1.1/1.fc45/src/"
-               "gdm-51.1.1-1.fc45.src.rpm",
-        "srpm_sha256": "6f7f139aea3ab0610adc601c58b839faa3263da2cefbe9fb29eb99679264774c",
-        "spec_sha256": "5a06cc2453851bbe452338375b78950ffb0b1259c3b2e4510b4d523bd0f9a36e",
-        "tarball_sha256": "390ae9e7540f71db28a3dc64319a8f687f4d88bd4d5f1ff816b7a9f2249ab4aa",
+        "url": "https://kojipkgs.fedoraproject.org/packages/gdm/51.2/1.fc45/src/"
+               "gdm-51.2-1.fc45.src.rpm",
+        "srpm_sha256": "d3166e692744754f66763faa3de0f3d39051beb7e040183e9d8f69bc646c1852",
+        "spec_sha256": "eb62e83903a77d0c768b1f7745c779d4e7b13e1792051f1f3bb5c7dc22c17ee0",
+        "tarball_sha256": "b9e5f940ba8a4a2a488f84f756c1be5b79c520931e054e82db4fe91d37feb03d",
         "patches": [
             ("gdm/51.0/0001-local-display-wait-for-kms-connectors.patch",
              "9528d83ec19a8dc007e9a47ecc15e1ed89c51eaf0da01d12081e3e647f84e663",
@@ -298,21 +269,21 @@ PACKAGES = (
         "required": ("gdm",),
         "desktops": ("gnome",),
         "adapt": adapt_gdm,
-        "changelog": "Wait for native KMS connectors before starting the greeter, and close cancelled or replaced reauthentication sessions",
+        "changelog": "Rebase KMS connector wait and reauthentication session cleanup onto gdm 51.2",
     },
     {
         # 指纹录入：fprintd 在 VerifyStop 回复之前一直占着验证动作，控制中心
         # 立刻发 EnrollStart 会拿到 AlreadyInProgress。上游 44926f54 还没进
-        # 51.1，按 51.1 源码套 SunUEFI 的同一份补丁（--fuzz=0 可套）。
+        # 51.2.1，按 51.2.1 源码套 SunUEFI 的同一份补丁（--fuzz=0 可套）。
         "source": "gnome-control-center",
         "binary": "gnome-control-center",
-        "version": "51.1",
-        "release": "1.piano1",
+        "version": "51.2.1",
+        "release": "2.piano1",
         "url": "https://kojipkgs.fedoraproject.org/packages/gnome-control-center/"
-               "51.1/1.fc45/src/gnome-control-center-51.1-1.fc45.src.rpm",
-        "srpm_sha256": "bc70ab5ab70dc2683041a4a410c8ae4ea79804d84daea452ad2f7cee02d1ae21",
-        "spec_sha256": "493580128e56f9dc55ecf12564f23ff7f37857450de693237b277e4be34f7191",
-        "tarball_sha256": "1054976c2f1977f770ba134b872f547c89db7005e4422f09a96d521379c083cb",
+               "51.2.1/2.fc45/src/gnome-control-center-51.2.1-2.fc45.src.rpm",
+        "srpm_sha256": "e45615df8be8ad2f69f6bea1060104c3e798526c07b0bb03b4cfbbd1b1d030ff",
+        "spec_sha256": "614f382f66f6e9ad2ebf9003aff1a85184ab5761eb338e0cfc92495750b1494b",
+        "tarball_sha256": "6dab67eab50ec842ae55c797b180b853b8a8d3f0292cf4325a081fbb5b75ffc1",
         "patches": [
             ("gnome-control-center/51.0/"
              "0001-users-wait-for-verification-before-enrolling.patch",
@@ -323,7 +294,7 @@ PACKAGES = (
         "required": ("gnome-control-center", "gnome-control-center-filesystem"),
         "desktops": ("gnome",),
         "adapt": adapt_gcc,
-        "changelog": "Wait for fingerprint verification to stop before starting an enrollment",
+        "changelog": "Rebase fingerprint enrollment wait onto gnome-control-center 51.2.1-2",
     },
 )
 

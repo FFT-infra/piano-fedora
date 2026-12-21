@@ -32,7 +32,7 @@
 | 手写笔 | ⚠️ | Type 29 压感（0-1）、坐标与倾斜正常；侧键与磁吸交互未实现，见[手写笔](docs/known-issues.md#手写笔) |
 | 指纹 | ⚠️ | 预装 `piano-fingerprint` / `piano-libfprint`（Goodix TEE 路径），与 Android 模板隔离；当前版本实机录入解锁未验，见[指纹与硬件](docs/known-issues.md#指纹红外与-hdr) |
 | 红外 | ✅ | `/dev/lirc0` 与 `ir-spi` 驱动就绪，可用 `ir-ctl` 发码 |
-| HDR | ⚠️ | 面板与 DPU 支持 HDR10 及 BT.2020 输出，extras 的 KWin 修复退出 HDR 后背光恢复；色准与峰值亮度未用仪器测量，见[HDR 说明](docs/known-issues.md#hdr) |
+| HDR | ⚠️ | 面板与 DPU 支持 HDR10 及 BT.2020 输出，Fedora `kwin 6.8.4` 起已自带退出 HDR 后背光恢复；色准与峰值亮度未用仪器测量，见[HDR 说明](docs/known-issues.md#hdr) |
 
 ## 桌面
 
@@ -48,14 +48,13 @@
 
 ### extras 可选组件
 
-默认镜像使用 Fedora 原版桌面包。如需原厂自动亮度曲线、KWin HDR 背光恢复等补丁组件，可按 [COPR 软件源](docs/copr-repository.md#可选的-extras-软件源) 启用默认关闭的 `xinyang26/piano-fedora-extras`：
+默认镜像使用 Fedora 原版桌面包。如需原厂自动亮度曲线、X11 手写笔适配等补丁组件，可按 [COPR 软件源](docs/copr-repository.md#可选的-extras-软件源) 启用默认关闭的 `xinyang26/piano-fedora-extras`：
 
 | 能力 | 适用档位 | 包与作用 |
 | --- | --- | --- |
 | 环境光自动亮度与键盘背光热插拔 | GNOME | `gnome-settings-daemon-piano` 按原厂 lux 曲线调光并刷新键盘背光 |
 | X11 应用手写笔适配 | 五档 | `gtk3` 修复 XI2 工具原子查询 |
-| GNOME 触摸崩溃与启动等待保护 | GNOME | `mutter` 增加空 gamma LUT / grab 守卫；`gdm` 等 KMS connector 就绪再启动；`gnome-control-center` 指纹录入等待 `fprintd` |
-| HDR 关闭后恢复背光 | KDE | `kwin` 修复退出 HDR 后亮度停在最大值的问题 |
+| GNOME KMS 与启动等待保护 | GNOME | `mutter` 增加空 gamma LUT 守卫；`gdm` 等 KMS connector 就绪再启动；`gnome-control-center` 指纹录入等待 `fprintd` |
 
 ## 安装
 

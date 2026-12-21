@@ -150,7 +150,7 @@ QUPv3 SPI 上的红外发射器经 `ir_spi` 暴露 `/dev/lirc0`，可通过 `ir-
 
 ### HDR <a id="hdr"></a>
 
-面板与 DPU 支持 HDR10（`BT2020_RGB`、PQ 元数据与 `AR30` 输出，依赖 `qcom/sm8750/piano-boe-display.bin`）。默认关闭 HDR 与广色域：原版 KWin 退出 HDR 后背光会卡在 2047，需使用 extras 中的补丁版 KWin，用 `kscreen-doctor` 开关时须同时传递 `hdr.enable` 与 `wcg.enable`。色准与峰值亮度未经仪器测量。
+面板与 DPU 支持 HDR10（`BT2020_RGB`、PQ 元数据与 `AR30` 输出，依赖 `qcom/sm8750/piano-boe-display.bin`）。默认关闭 HDR 与广色域；退出 HDR 后背光恢复修复已随 Fedora 45 `kwin 6.8.4` 进入官方包，用 `kscreen-doctor` 开关时须同时传递 `hdr.enable` 与 `wcg.enable`。色准与峰值亮度未经仪器测量。
 
 ### 键盘背光
 
