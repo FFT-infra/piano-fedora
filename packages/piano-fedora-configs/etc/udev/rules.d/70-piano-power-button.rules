@@ -3,4 +3,5 @@
 # /usr/lib/piano/power-button).  The power key is grabbed; the lid switch
 # is only read, so its state stays visible to logind and GNOME.
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="pmic_pwrkey", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="gpio-keys", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="soc:piano-hall-ml", TAG+="uaccess"

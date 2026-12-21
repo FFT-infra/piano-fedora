@@ -5,7 +5,7 @@
 
 Name:           piano-camera
 Version:        0.1.0
-Release:        12%{?dist}
+Release:        13%{?dist}
 Summary:        Camera pipeline and v4l2loopback daemon for Xiaomi Pad 8 Pro (piano)
 License:        MIT
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -95,6 +95,10 @@ systemctl enable piano-camerad.service piano-camera.service || :
 %systemd_postun_with_restart piano-camerad.service piano-camera.service
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-13
+- camera-start 同时匹配 *.isp 与 *.isp-ml：7.3.10 Kbuild 静态板级设备树使用主线节点名
+  ac04000.isp，只找 *.isp-ml 会导致 piano-camera.service 在 7.3.10 上启动失败
+
 * Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 0.1.0-12
 - 跟到 SunUEFI 6c7416b2：合入空闲事件等待消除周期唤醒与固定分辨率枚举修复
   （兼容旧版 Chromium 与 Electron 识别前后摄）

@@ -1,8 +1,12 @@
 %global debug_package %{nil}
+# piano_dma_routes.py 与 piano_dma_contexts.py 由 piano-ram-hardware-prepare
+# 按 SHA256 逐字节校验后 import；brp-mangle-shebangs 改写 #!/usr/bin/env python3
+# 会破坏摘要并让启动期硬件校验拒载。
+%global __brp_mangle_shebangs_exclude_from ^/usr/lib/piano/piano_dma_.*\.py$
 
 Name:           piano-fedora-configs
 Version:        0.1.0
-Release:        23%{?dist}
+Release:        24%{?dist}
 Summary:        System configuration, hardware fixes and power management for Xiaomi Pad 8 Pro (piano)
 License:        MIT AND BSD-2-Clause-Patent AND GPL-2.0-only
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -72,6 +76,9 @@ cp -a usr etc %{buildroot}/
 # symlink to bin.
 chmod 0755 %{buildroot}%{_bindir}/* %{buildroot}%{_libexecdir}/*
 chmod 0755 %{buildroot}/usr/local/bin/* %{buildroot}%{_prefix}/lib/piano/* || true
+# DMA 校验模块由 piano-ram-hardware-prepare 按原文件 SHA256 import，不是可执行入口；
+# 与 stage-rootfs-payload.py 保持 0644，避免 RPM brp-mangle-shebangs 改写首行。
+chmod 0644 %{buildroot}%{_prefix}/lib/piano/*.py
 ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 
 %files
@@ -202,6 +209,13 @@ if [ -d /run/systemd/system ]; then
 fi
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-24
+- /usr/lib/piano/piano_dma_*.py 保持 0644 并从 brp-mangle-shebangs 排除：
+  SunUEFI 6c7416b2 将两个校验模块首行改为 #!/usr/bin/env python3，0755 会触发
+  RPM 改写 shebang 破坏 piano-ram-hardware-prepare 的 SHA256 核验
+- power-button 与 70-piano-power-button.rules 同时支持 gpio-keys 与
+  soc:piano-hall-ml：7.3.10 Kbuild 静态 DTB 将 SW_LID 合入 gpio-keys
+
 * Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 0.1.0-23
 - 跟到 SunUEFI 6c7416b2：引导请求工具切换为上游 sunuefi-next-boot /
   sunuefi-next-boot-helper（保留 /usr/bin/piano-next-boot 符号链接兼容），
