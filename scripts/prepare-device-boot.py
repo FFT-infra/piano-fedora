@@ -54,9 +54,9 @@ def prepare(stock, tools, host_tool, bundle, slot, source_sha, output):
     product = tools / "product"
     product_meta = json.loads((product / "manifest.json").read_text())
     require(product_meta.get("target") == "product", "expected the shared UEFI product core")
-    for name in ("PianoUEFI-product.img", "BootShim.bin", "PianoUEFI-product.fd"):
+    for name in ("SunUEFI-piano.img", "BootShim.bin", "SunUEFI-piano.fd"):
         checked_file(product / name, product_meta["files"][name])
-    require(sha256(product / "PianoUEFI-product.img") == sha256(bundle / "PianoUEFI-product.img"),
+    require(sha256(product / "SunUEFI-piano.img") == sha256(bundle / "SunUEFI-piano.img"),
             "boot tools and Linux delivery bundle use different UEFI cores")
     selector = tools / "selector.bin"
     checked_file(selector, {"bytes": selector_meta["selector_bytes"], "sha256": selector_meta["selector_sha256"]})
@@ -86,7 +86,7 @@ def prepare(stock, tools, host_tool, bundle, slot, source_sha, output):
 
     source_probe = command("probe", "--input", stock)
     require(source_probe["wrapped"] is False, "source BOOT already contains a wrapper")
-    image = (product / "PianoUEFI-product.img").read_bytes()
+    image = (product / "SunUEFI-piano.img").read_bytes()
     kernel, ramdisk = struct.unpack_from("<II", image, 8)
     start = 4096 + (kernel + 4095) // 4096 * 4096
     app = image[start:start + ramdisk]
@@ -94,7 +94,7 @@ def prepare(stock, tools, host_tool, bundle, slot, source_sha, output):
     require(hashlib.sha256(app[64:]).digest() == app[32:64], "APPv1 digest differs")
     app_sha = hashlib.sha256(app).hexdigest()
     require(selector_meta["app_payload_sha256"] == app_sha and
-            selector_meta["product_fd_sha256"] == sha256(product / "PianoUEFI-product.fd"),
+            selector_meta["product_fd_sha256"] == sha256(product / "SunUEFI-piano.fd"),
             "selector belongs to another APP/FD")
     app_path = output / "app-payload.bin"
     app_path.write_bytes(app)
@@ -103,7 +103,7 @@ def prepare(stock, tools, host_tool, bundle, slot, source_sha, output):
                      "--selector", selector,
                      "--selector-memory-bytes", selector_meta["selector_memory_bytes"],
                      "--selector-metadata-offset", selector_meta["metadata_offset"],
-                     "--shim", product / "BootShim.bin", "--fd", product / "PianoUEFI-product.fd", "--app", app_path)
+                     "--shim", product / "BootShim.bin", "--fd", product / "SunUEFI-piano.fd", "--app", app_path)
     app_path.unlink()
     restored = output / "restore-check.img"
     restore = command("restore", "--input", wrapped, "--output", restored)
@@ -132,7 +132,7 @@ def prepare(stock, tools, host_tool, bundle, slot, source_sha, output):
     record = {"schema_version": 1, "status": "DEVICE_BOOT_FILE_VERIFIED_NOT_DEVICE_BOOTED",
               "active_slot": slot, "app_generation": app_sha[:32],
               "source_boot_sha256": source_sha,
-              "uefi_product_sha256": sha256(product / "PianoUEFI-product.img"),
+              "uefi_product_sha256": sha256(product / "SunUEFI-piano.img"),
               "host_tool_sha256": sha256(native), "native_tool_sha256": sha256(tools / "native/piano-boot-repack"),
               "source_probe": source_probe, "repack": repack, "restore": restore,
               "requests": requests, "restore_after_request": restore_after_request,

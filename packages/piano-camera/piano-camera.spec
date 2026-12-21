@@ -1,11 +1,11 @@
 %global _annotated_build 0
 %global debug_package %{nil}
 # 与 sources.lock.json 的 sunuefi pin 相同；tests/check_camera_package.py 守住。
-%global sunuefi_commit a6c321d0b3c8bf9ad2b1168904904909c1beee31
+%global sunuefi_commit 6c7416b25c65667aae536f0a74d87b5fcab0a990
 
 Name:           piano-camera
 Version:        0.1.0
-Release:        11%{?dist}
+Release:        12%{?dist}
 Summary:        Camera pipeline and v4l2loopback daemon for Xiaomi Pad 8 Pro (piano)
 License:        MIT
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -95,6 +95,10 @@ systemctl enable piano-camerad.service piano-camera.service || :
 %systemd_postun_with_restart piano-camerad.service piano-camera.service
 
 %changelog
+* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 0.1.0-12
+- 跟到 SunUEFI 6c7416b2：合入空闲事件等待消除周期唤醒与固定分辨率枚举修复
+  （兼容旧版 Chromium 与 Electron 识别前后摄）
+
 * Thu Nov 26 2026 FFT-infra <dev@piano.invalid> - 0.1.0-11
 - camera-start 按节点名找 CAMSS 的平台设备。v1.0.0 的绑定把 top 排到 reg
   第一段，设备名从 ad27000.isp-ml 变成 ac04000.isp-ml，写死的路径让

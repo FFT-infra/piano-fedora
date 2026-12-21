@@ -183,7 +183,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/seal-uefi-source.py --run-id "$UEFI_RUN" \
-            --image build/uefi/PianoUEFI-product.img --output build/uefi-source.json
+            --image build/uefi/SunUEFI-piano.img --output build/uefi-source.json
 
       - name: Bind the Android module to this product
         run: |
@@ -202,7 +202,7 @@ jobs:
           package = Path("build/uefi-module") / Path(record["zip"]).name
           assert package.is_file(), package
           assert sha(package) == record["zip_sha256"], "module ZIP differs from its manifest"
-          product = Path("build/uefi/PianoUEFI-product.img")
+          product = Path("build/uefi/SunUEFI-piano.img")
           assert record["same_product"]["product_sha256"] == sha(product), (
               "module was built from another product image")
           with zipfile.ZipFile(package) as archive:
@@ -242,23 +242,19 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$ESP_SIZE_MIB"
-          # 板级 DTB 只在 RPM 矩阵 job 里合成一次，kernel-piano 带着它进 rootfs。
-          # 这里把包里那一份原样交给上游打包工具，装机与之后每次内核升级用的是
-          # 同一份字节。先按随包的 manifest 核对，再把摘要显式传进去；放进单独的
-          # 目录，上游工具不会把同目录下别的 manifest.json 当成它的来源记录。
+          # 板级 DTB 由内核 Kbuild 产出并随 kernel-piano 进 rootfs。先按随包的
+          # manifest 核对，再确认它与 build/kernel/board.dtb 逐字节相等。
           sudo install -D -m 0644 -o "$(id -u)" -g "$(id -g)" -t build/board-dtb \
             build/device-root/rootfs/usr/lib/piano/board.dtb \
             build/device-root/rootfs/usr/lib/piano/board-dtb.json
-          dtb_sha256=$(python3 scripts/compose-board-dtb.py --verify build/board-dtb \
-            | python3 -c 'import json, sys; print(json.load(sys.stdin)["sha256"])')
+          python3 scripts/compose-board-dtb.py --verify build/board-dtb >/dev/null
+          cmp build/board-dtb/board.dtb build/kernel/board.dtb
           # stock Android BOOT 包装仍要求本机当前 BOOT，通用包不冒充已部署合体 BOOT。
           # sudo 会清掉环境，SOURCE_DATE_EPOCH 必须显式传进去，否则 mtools
           # 拿不到它，FAT 目录项又回到当前时间。
           sudo env "PATH=$PATH" "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
             python3 build/sources/sunuefi/tools/package_release.py \
-            --uefi build/uefi/PianoUEFI-product.img --kernel build/kernel \
-            --dtb build/board-dtb/board.dtb --dtb-sha256 "$dtb_sha256" \
-            --panel-vendor auto \
+            --uefi build/uefi/SunUEFI-piano.img --kernel build/kernel \
             --initramfs build/initramfs/initramfs.cpio.gz \
             --rootfs build/device-root/rootfs --rootfs-manifest build/device-root/manifest.json \
             --root-selector LABEL=PIANOROOT --esp-size-mib "$ESP_SIZE_MIB" --output build/packaged
@@ -287,7 +283,7 @@ jobs:
           # commands. Keeping generic esp.img/boot.img here forced the
           # installer and manual instructions onto two naming contracts.
           sudo cp build/packaged/esp.img bundle/sunuefi_esp.img
-          sudo cp build/packaged/PianoUEFI-product.img bundle/PianoUEFI-product.img
+          sudo cp build/packaged/SunUEFI-piano.img bundle/SunUEFI-piano.img
           # Retired names stay out of the release artifact. If a consumer still
           # reads them, fail here instead of publishing two identities for the
           # same payload: the kernel now lives under /linux/<release>/ and

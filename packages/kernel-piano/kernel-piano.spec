@@ -8,8 +8,8 @@
 # has to be regenerated.
 %global __strip /bin/true
 %global _build_id_links none
-%global KERNEL_VER 7.3.3
-%global KERNEL_TAG piano-7.3.3
+%global KERNEL_VER 7.3.10
+%global KERNEL_TAG piano-7.3.10
 %global DEVICE_NAME piano
 %global PLATFORM_NAME sm8750
 
@@ -26,8 +26,8 @@
 %global kernel_payload_tar kernel-payload-%{KERNEL_VER}.tar.zst
 
 Name:           kernel-piano
-Version:        7.3.3
-Release:        12.%{DEVICE_NAME}%{?dist}
+Version:        7.3.10
+Release:        1.%{DEVICE_NAME}%{?dist}
 Summary:        Mainline Linux kernel with hardware fixes for Xiaomi Pad 8 Pro (piano)
 License:        GPL-2.0-only
 URL:            https://github.com/blu-sharky/linux-piano
@@ -163,6 +163,12 @@ depmod -a "$RELEASE" || exit 1
 /usr/lib/piano/piano-kernel-esp-update --release "$RELEASE" --manifest "$MANIFEST" || exit 1
 
 %changelog
+* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 7.3.10-1.piano
+- 跟到 SunUEFI 6c7416b2 的 Linux 7.3.10 封存序列（539 条补丁），不再分叉维护历史下游源码补丁
+- 板级 DTB 切换为内核 Kbuild 编译的静态 qcom/sm8750-xiaomi-piano.dtb（内建 SoC 温区、
+  LLCC、PMIC 测温、UFS 供电复位、NFC、磁吸键盘休眠与 DP HBR2）
+- 补齐 Fedora 所需的 CONFIG_PSI=y、CONFIG_WIREGUARD=m、CONFIG_USB_UAS=m 与上游 BTF 配置
+
 * Sat Nov 28 2026 FFT-infra <dev@piano.invalid> - 7.3.3-12.piano
 - 板级 DTB 补上 SoC 温区：47 个 tsens 温区取自这个内核自己的 sm8750.dtsi，
   九个 CPU 温区到 95 °C 被动降频，GPU 温区绑到 GPU 降频。此前的设备树没有

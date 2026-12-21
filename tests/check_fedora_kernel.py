@@ -116,11 +116,19 @@ def main():
                 and isinstance(node.test, ast.Attribute) and node.test.attr == "fedora_policy"]
     assert len(branches) == 1 and any(isinstance(node, ast.Name) and node.id == "FEDORA_OVERRIDES"
                                     for node in ast.walk(branches[0])), "main does not consume Fedora policy"
-    assert gunyah == {"CONFIG_GUNYAH": "y", "CONFIG_GUNYAH_HYPERCALLS": "y",
-                      "CONFIG_GUNYAH_TIMER": "y", "CONFIG_GUNYAH_PLATFORM_HOOKS": "y",
-                      "CONFIG_GUNYAH_QCOM_PLATFORM": "y", "CONFIG_GUNYAH_QCOM_TRUSTED_VM": "y",
-                      "CONFIG_GUNYAH_IRQFD": "y", "CONFIG_GUNYAH_IOEVENTFD": "y"}, \
+    # 平台片段已包含 CONFIG_GUNYAH/QCOM_PLATFORM/IRQFD/IOEVENTFD 四项，
+    # GUNYAH_OVERRIDES 补齐剩余四项内建选项，两者合集构成完整的 8 项生产 Gunyah 配置。
+    assert gunyah == {"CONFIG_GUNYAH_HYPERCALLS": "y",
+                      "CONFIG_GUNYAH_TIMER": "y",
+                      "CONFIG_GUNYAH_PLATFORM_HOOKS": "y",
+                      "CONFIG_GUNYAH_QCOM_TRUSTED_VM": "y"}, \
         "production VM profile changed"
+    combined_gunyah = {k: v for k, v in {**platform, **gunyah}.items() if k.startswith("CONFIG_GUNYAH")}
+    assert combined_gunyah == {"CONFIG_GUNYAH": "y", "CONFIG_GUNYAH_HYPERCALLS": "y",
+                               "CONFIG_GUNYAH_TIMER": "y", "CONFIG_GUNYAH_PLATFORM_HOOKS": "y",
+                               "CONFIG_GUNYAH_QCOM_PLATFORM": "y", "CONFIG_GUNYAH_QCOM_TRUSTED_VM": "y",
+                               "CONFIG_GUNYAH_IRQFD": "y", "CONFIG_GUNYAH_IOEVENTFD": "y"}, \
+        "combined Gunyah VM profile changed"
     assert validate(gunyah) == gunyah
     for symbol in gunyah:
         partial = dict(gunyah)

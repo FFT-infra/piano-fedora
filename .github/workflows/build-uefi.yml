@@ -104,7 +104,7 @@ jobs:
           assert package.is_file(), package
           product = json.loads(Path("artifacts/product/manifest.json").read_text())
           # files 里的每项是 {bytes, sha256}，不是裸摘要。
-          image_sha = product["files"]["PianoUEFI-product.img"]["sha256"]
+          image_sha = product["files"]["SunUEFI-piano.img"]["sha256"]
           assert record["same_product"]["product_sha256"] == image_sha, (
               "module belongs to another product")
           with zipfile.ZipFile(package) as archive:

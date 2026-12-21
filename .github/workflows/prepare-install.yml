@@ -171,7 +171,7 @@ jobs:
           mkdir -p build/product "$TMPDIR"
           (cd build/in/bundle && sha256sum -c SHA256SUMS)
           tar -I zstd -xf build/in/uefi/uefi-product.tar.zst -C build/product
-          cmp build/product/PianoUEFI-product.img build/in/bundle/PianoUEFI-product.img
+          cmp build/product/SunUEFI-piano.img build/in/bundle/SunUEFI-piano.img
           python3 scripts/build-boot-tools.py \
             --sunuefi build/installer-sources/sunuefi \
             --product build/product --output build/boot-tools --cc gcc

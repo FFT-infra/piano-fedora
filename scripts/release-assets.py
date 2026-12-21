@@ -34,7 +34,7 @@ ARCHIVE_STEM = "piano"
 # 从 deploy-bundle 原样复制进归档的文件。两份镜像刷设备或供校验，其余是
 # 装机脚本与构建记录读的 manifest。
 BUNDLE_MEMBERS = (
-    "PianoUEFI-product.img",
+    "SunUEFI-piano.img",
     "sunuefi_esp.img",
     # 模块 ZIP 装进 Android 侧的引导助手。ESP 与 root 刷写装不到它，所以
     # 已装设备换 UEFI 固件只走这条通道；缺了它，用户只能装上游模块，

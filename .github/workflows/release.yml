@@ -315,8 +315,8 @@ jobs:
           # 引导工具按 pin 的源码构建，各档共用；tools job 只下载一次，各档
           # 从这里取同一份。每档仍与它逐字节比对产品镜像，不一致就停下，
           # 不能悄悄挑一份发布。
-          cmp build/reference/tools/boot-tools/product/PianoUEFI-product.img \
-            build/in/bundle/PianoUEFI-product.img
+          cmp build/reference/tools/boot-tools/product/SunUEFI-piano.img \
+            build/in/bundle/SunUEFI-piano.img
 
           # 装配归档。平台镜像、组件 manifest 与这一档的 root 都在里面，
           # 用户不需要再从别处拼第二个目录。

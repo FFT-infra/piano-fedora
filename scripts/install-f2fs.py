@@ -35,7 +35,7 @@ MIN_ROOT_MIB = 64
 # 装进 Android 的当前槽，请求配置因此必须指向 boot<当前槽>。
 BUNDLE_ASSETS = {
     "sunuefi_esp.img": "sunuefi_esp.img",
-    "PianoUEFI-product.img": "PianoUEFI-product.img",
+    "SunUEFI-piano.img": "SunUEFI-piano.img",
 }
 
 
@@ -47,7 +47,7 @@ def load_source(source):
     # SunUEFI 61b6c592 删掉了 provision_piano_bluetooth.py：蓝牙地址改由 BSP
     # 启动时从原厂 persist 只读获取，安装器不再注入。
     names = ("install_piano.py", "provision_piano_ssh.py",
-             "compose_piano_dtb.py", "package_sparse_images.py")
+             "fdt.py", "package_sparse_images.py")
     if (source / ".git").exists():
         actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
         require(actual == pin, "installer source does not match sources.lock.json")
@@ -221,7 +221,7 @@ def installation_plan(upstream, device, bundle, root_install, boot, stock_boot, 
     require(generic.get("status") == "HOST_VERIFIED_FEDORA_F2FS_BUNDLE_NOT_DEVICE_VERIFIED", "generic bundle not verified")
     source_runs = json.loads((bundle / "source-runs.json").read_text())
     uefi = json.loads((bundle / "uefi-source.json").read_text())
-    verify_uefi_source(ROOT, bundle / "PianoUEFI-product.img", uefi, source_runs.get("uefi_run"))
+    verify_uefi_source(ROOT, bundle / "SunUEFI-piano.img", uefi, source_runs.get("uefi_run"))
     for asset, packaged in BUNDLE_ASSETS.items():
         checked(bundle / asset, generic["files"][packaged])
     # root-install 只是把同一份封存镜像预先扩到目标容量的可选产物。带了它就要
@@ -286,7 +286,7 @@ def installation_plan(upstream, device, bundle, root_install, boot, stock_boot, 
     # 属性判定，所以这里只核对 BOOT 清单声明的槽与设备当前槽一致。
     require(combined["active_slot"] == slot,
             f"device-boot wrapped slot {combined['active_slot']!r}; it must be {slot!r}")
-    require(combined["uefi_product_sha256"] == sha256(bundle / "PianoUEFI-product.img"), "BOOT and ESP use different UEFI cores")
+    require(combined["uefi_product_sha256"] == sha256(bundle / "SunUEFI-piano.img"), "BOOT and ESP use different UEFI cores")
     for name in ("boot_android.img", "boot_linux.img"):
         checked(boot / name, combined["files"][name])
     current_boot = device.text("sha256sum /dev/block/by-name/boot" + slot).split()[0]
@@ -303,7 +303,7 @@ def installation_plan(upstream, device, bundle, root_install, boot, stock_boot, 
     require(device.text("getprop sys.boot_completed") == "1", "normal Android boot must be complete")
     # payload DTB 的地图是构建时冻结的；固件在交接前用这次启动的映射替换
     # /memory，并按同一份布局核对容量、区间与保留区。这里记录设备自己的地图。
-    from compose_piano_dtb import read_fdt
+    from fdt import read_fdt
     memory = piano_memory.memory_contract(
         device.shell("cat /sys/firmware/fdt"), read_fdt)
     return {"schema_version": 1, "status": "EXISTING_PARTITIONS_READ_ONLY_PLAN" if existing else "FIRST_INSTALL_READ_ONLY_PLAN", "device": snapshot["identity"],

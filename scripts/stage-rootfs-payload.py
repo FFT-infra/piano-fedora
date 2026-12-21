@@ -37,8 +37,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # 与 SunUEFI tools/stage_piano_ram_hardware.py 里登记的摘要一致。
 # 这些文件是启动路径上的 DMA 校验器，内容变了必须重新审阅，不能自动跟随。
-CHECKER_SHA256 = "1f2c26329c00b5b791a101d409032cd3d8b1962f83018937807c5cbbb7f5a2e1"
-CONTEXT_CHECKER_SHA256 = "9731f4027c0656d50a930ed2fb087d0ccfb3a99bb4373cfb65e9e0a0865ac63d"
+CHECKER_SHA256 = "05b04263dd7b409eb57f392f2733a9c8a3861505de612273d8daf745e83b5064"
+CONTEXT_CHECKER_SHA256 = "4a9a44e7fe816c403baa727e939c1d50f6e9325178ad26f658c538fe0dd9d198"
 
 CHECKER = "tools/check_piano_kernel_dma_routes.py"
 CONTEXT_CHECKER = "tools/check_piano_kernel_contexts.py"
@@ -172,7 +172,7 @@ def stage_hardware(rootfs, sunuefi):
         "usr/lib/piano/piano_dma_contexts.py": (sunuefi / CONTEXT_CHECKER, CONTEXT_CHECKER_SHA256),
         "usr/lib/piano/piano-ram-hardware-prepare": (
             sunuefi / HARDWARE_PREPARE,
-            "48f7b97f3858c2760363ab86cad99ab9a152339b3142c92b1ebfc9a489911bf6"),
+            "02617951110be701511220acc66fa27ff09c121c56afd320a94c9e0bd2514a94"),
         # Fedora 44 的 /usr/local/sbin 是 bin 兼容链接；写 canonical 路径。
         "usr/local/bin/piano-debug-bootstrap": (
             sunuefi / "linux/userspace/piano-debug-bootstrap",

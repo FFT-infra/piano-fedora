@@ -120,7 +120,7 @@ Windows 上用 7-Zip 打开 `.tar.zst`。分片先合并：`copy /b piano-<tag>-
 | --- | --- | --- |
 | `sunuefi_esp.img` | SunUEFI ESP 分区镜像 | `sunuefi_esp` |
 | `root-install/pianoroot.f2fs.sparse.img` | 已写入设备配置的根文件系统 | `sunuefi_root` |
-| `PianoUEFI-product.img`、`uefi-source.json` | 产品固件与来源记录 | 不刷入，首装校验用 |
+| `SunUEFI-piano.img`、`uefi-source.json` | 产品固件与来源记录 | 不刷入，首装校验用 |
 | `flash-linux.sh`、`flash-linux.bat`、`README-INSTALL.txt` | 一键脚本与说明 | 不刷入 |
 | `make-device-boot.sh`、`boot-tools/`、`host-boot-tool/`、`scripts/` | 生成设备专用 BOOT | 不刷入 |
 | `SHA256SUMS` | 归档内全部文件的摘要 | 不刷入 |
@@ -171,7 +171,7 @@ piano-install/
 ├── README-INSTALL.txt
 ├── SHA256SUMS
 ├── sunuefi_esp.img
-├── PianoUEFI-product.img
+├── SunUEFI-piano.img
 ├── flash-linux.sh
 ├── flash-linux.bat
 ├── make-device-boot.sh
@@ -405,11 +405,11 @@ fastboot reboot
 
 ### 3. 请求页
 
-`device-boot-manifest.json` 的 `active_slot` 须与当前设备活动槽一致（`_a` 或 `_b`），`app_generation` 必须与归档里的 `PianoUEFI-product.img` 中的 APPv1 载荷一致。
+`device-boot-manifest.json` 的 `active_slot` 须与当前设备活动槽一致（`_a` 或 `_b`），`app_generation` 必须与归档里的 `SunUEFI-piano.img` 中的 APPv1 载荷一致。
 
 3 秒选择器在“正在引导的那份镜像”末尾读请求页。ABL 只加载当前槽，`BootSelect.c` 按 `Base + align(original_image_size)` 取页。合体 BOOT 装进活动槽，Linux 与 Android 都从同一份 `boot<槽>` 启动，请求页因此指向它。不切槽，也不存在第二份需要同步的页。
 
-活动槽不写进镜像，也不写进 ESP：`piano-next-boot-helper` 每次请求时只读主备 GPT 和高通 A/B 属性现算，再读那份 BOOT 的实际 generation。所以换槽、OTA 之后都不需要重新配置，也不存在“猜错设备名”这条失败路径。
+活动槽不写进镜像，也不写进 ESP：`sunuefi-next-boot-helper` 每次请求时只读主备 GPT 和高通 A/B 属性现算，再读那份 BOOT 的实际 generation。所以换槽、OTA 之后都不需要重新配置，也不存在“猜错设备名”这条失败路径。
 
 ---
 

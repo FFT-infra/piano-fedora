@@ -148,10 +148,10 @@ def load_inputs(boot_tools, stock_boot):
     if sha256(selector) != selector_meta["selector_sha256"] or selector.stat().st_size != selector_meta["selector_bytes"]:
         raise VerifyError("selector.bin differs from selector-module.json")
     product = boot_tools / "product"
-    image = product / "PianoUEFI-product.img"
-    fd = product / "PianoUEFI-product.fd"
+    image = product / "SunUEFI-piano.img"
+    fd = product / "SunUEFI-piano.fd"
     shim = product / "BootShim.bin"
-    for path, label in ((image, "PianoUEFI-product.img"), (fd, "PianoUEFI-product.fd"), (shim, "BootShim.bin")):
+    for path, label in ((image, "SunUEFI-piano.img"), (fd, "SunUEFI-piano.fd"), (shim, "BootShim.bin")):
         refuse_unsafe_input(path, label)
     if sha256(fd) != selector_meta["product_fd_sha256"]:
         raise VerifyError("product FD differs from the selector manifest")
@@ -159,8 +159,8 @@ def load_inputs(boot_tools, stock_boot):
     product_manifest = product / "manifest.json"
     if product_manifest.is_file():
         files = json.loads(product_manifest.read_text()).get("files", {})
-        for name, path in (("PianoUEFI-product.fd", fd), ("BootShim.bin", shim),
-                           ("PianoUEFI-product.img", image)):
+        for name, path in (("SunUEFI-piano.fd", fd), ("BootShim.bin", shim),
+                           ("SunUEFI-piano.img", image)):
             record = files.get(name)
             if record is not None and (record.get("sha256") != sha256(path)
                                        or record.get("bytes") != path.stat().st_size):
@@ -168,7 +168,7 @@ def load_inputs(boot_tools, stock_boot):
     build_ok = product / "build-ok.json"
     if build_ok.is_file():
         outputs = json.loads(build_ok.read_text()).get("outputs", {})
-        for name, path in (("PianoUEFI-product.fd", fd), ("BootShim.bin", shim)):
+        for name, path in (("SunUEFI-piano.fd", fd), ("BootShim.bin", shim)):
             if name in outputs and outputs[name] != sha256(path):
                 raise VerifyError(f"build-ok.json disagrees with {name}")
     shim_bytes, fd_bytes = shim.read_bytes(), fd.read_bytes()

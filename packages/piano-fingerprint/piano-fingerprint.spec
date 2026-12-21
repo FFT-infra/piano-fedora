@@ -4,11 +4,11 @@
 # minkipc。QCBOR 仍按上游 config/fingerprint.json 的提交取用。
 %global qcbor_commit 590a23daf65af068cee81555c597063150e23539
 # 与 sources.lock.json 的 sunuefi pin 相同；tests/check_fingerprint_package.py 守住。
-%global sunuefi_commit a6c321d0b3c8bf9ad2b1168904904909c1beee31
+%global sunuefi_commit 6c7416b25c65667aae536f0a74d87b5fcab0a990
 
 Name:           piano-fingerprint
 Version:        0.2.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Goodix under-display fingerprint client for Xiaomi Pad 8 Pro (piano)
 License:        BSD-3-Clause AND BSD-3-Clause-Clear AND (GPL-2.0-only WITH Linux-syscall-note)
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -84,6 +84,9 @@ install -Dm0644 /usr/include/linux/tee.h %{buildroot}%{_licensedir}/%{name}/linu
 %license %{_licensedir}/%{name}/*
 
 %changelog
+* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 0.2.0-4
+- 跟到 SunUEFI 6c7416b2：源码归档 URL 随 pin 变，用户态源码本身未改
+
 * Wed Nov 25 2026 FFT-infra <dev@piano.invalid> - 0.2.0-3
 - 跟到 SunUEFI v1.0.0（a6c321d）：源码归档 URL 随 pin 变，
   用户态源码本身未改
