@@ -646,6 +646,9 @@ def execute(plan_data):
     piano_desktop.stage_user_config(root, context, DEFAULT_USER, sudo_aware=False)
     # logind-only 档的按键取值只在装配时定，clean rootfs 与 finalize 各写一次。
     piano_desktop.stage_login_power(root, context, sudo_aware=False)
+    # 标记 persist 的第三方源（如 Denial）把 .repo 与已验哈希的公钥落进镜像，
+    # 装好后设备可直接 dnf upgrade 同步更新。
+    piano_desktop.stage_repos(root, context, gpgkeys, sudo_aware=False)
 
     # 4. 屏蔽未适配的磁盘休眠目标，锁定为 deep 挂起
     for unit in ("hibernate.target", "hybrid-sleep.target", "suspend-then-hibernate.target"):

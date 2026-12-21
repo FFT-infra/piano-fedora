@@ -128,6 +128,14 @@ def _require(profile, desktop):
                 or "\n" in value:
             raise DesktopError(
                 f"desktop {desktop!r} environment entry is invalid: {key!r}")
+    for repo in profile["repos"]:
+        if repo.get("persist"):
+            if not repo.get("name") or not isinstance(repo["name"], str):
+                raise DesktopError(
+                    f"desktop {desktop!r} persistent repo {repo.get('id')!r} needs a name")
+            if not repo.get("gpgkey_sha256"):
+                raise DesktopError(
+                    f"desktop {desktop!r} persistent repo {repo.get('id')!r} needs gpgkey_sha256")
     # 不可构建的档位（denial 坑位）显式写 null，不能是一个看起来能用的空列表。
     # server 档是合法的空列表：它只装 base_packages，没有桌面会话。
     if profile["buildable"] and profile["dnf_packages"] is None:
@@ -437,9 +445,8 @@ def stage_user_config(root, context, user, sudo_aware=True):
 
 
 def repo_args(context, key_paths=None):
-    """额外仓库的 dnf 参数（只用 --repofrompath，不写设备侧持久配置）。
+    """额外仓库的 dnf 参数（构建期 --repofrompath；持久 .repo 由 stage_repos() 另写）。
 
-    具体仓库由 .repo 文件在设备上提供，构建期只是让它能被解析到。
     `key_paths` 把 gpgkey 换成本地已校验的路径，供 `fetch_gpgkeys()` 使用。
     """
     key_paths = key_paths or {}
@@ -463,6 +470,77 @@ def repo_args(context, key_paths=None):
         if repo.get("skip_if_unavailable"):
             args.append(f"--setopt={name}.skip_if_unavailable=True")
     return args
+
+
+def repo_files(context):
+    """标记了 persist 的第三方仓库在镜像里的持久 .repo 文件。
+
+    baseurl 保留 $releasever 与 $basearch，跨版本升级时不写死发行版号；
+    skip_if_unavailable=True 避免离线或网络受限时阻断其余仓库的 dnf 事务。
+    """
+    files = {}
+    for repo in context["profile"]["repos"]:
+        if not repo.get("persist"):
+            continue
+        name = repo["id"]
+        key_path = f"/etc/pki/rpm-gpg/RPM-GPG-KEY-{name}"
+        files[f"etc/yum.repos.d/{name}.repo"] = (
+            f"[{name}]\n"
+            f"name={repo['name']}\n"
+            f"baseurl={repo['baseurl']}\n"
+            "enabled=1\n"
+            "gpgcheck=1\n"
+            "repo_gpgcheck=1\n"
+            f"gpgkey=file://{key_path}\n"
+            "skip_if_unavailable=True\n"
+        )
+    return files
+
+
+def repo_required(context):
+    """装配后必须在树里的持久第三方源与 GPG 公钥路径。"""
+    paths = list(repo_files(context))
+    for repo in context["profile"]["repos"]:
+        if repo.get("persist"):
+            paths.append(f"etc/pki/rpm-gpg/RPM-GPG-KEY-{repo['id']}")
+    return sorted(paths)
+
+
+def stage_repos(root, context, key_paths, sudo_aware=True):
+    """把标记了 persist 的第三方源与已核对哈希的公钥写入 rootfs。"""
+    root = Path(root)
+    files = repo_files(context)
+    if not files:
+        return []
+    written = []
+    for repo in context["profile"]["repos"]:
+        if not repo.get("persist"):
+            continue
+        name = repo["id"]
+        source_key = (key_paths or {}).get(name)
+        if not source_key or not Path(source_key).is_file():
+            raise DesktopError(
+                f"persistent repo {name!r} requires a verified local gpgkey path")
+        key_bytes = Path(source_key).read_bytes()
+        expected = repo["gpgkey_sha256"]
+        actual = hashlib.sha256(key_bytes).hexdigest()
+        if actual != expected:
+            raise DesktopError(
+                f"{name} gpg key sha256 mismatch when staging: got {actual}, pinned {expected}")
+        key_rel = f"etc/pki/rpm-gpg/RPM-GPG-KEY-{name}"
+        repo_rel = f"etc/yum.repos.d/{name}.repo"
+        for rel, payload in ((key_rel, key_bytes), (repo_rel, files[repo_rel].encode("utf-8"))):
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if sudo_aware and os.geteuid() != 0 and _is_root_owned(target.parent):
+                subprocess.run(["sudo", "tee", str(target)], input=payload,
+                               check=True, stdout=subprocess.DEVNULL)
+                subprocess.run(["sudo", "chmod", "0644", str(target)], check=True)
+            else:
+                target.write_bytes(payload)
+                target.chmod(0o644)
+            written.append(rel)
+    return sorted(written)
 
 
 def gpgkey_pins(context):
@@ -606,6 +684,9 @@ def validate_against_rootfs(root, context, *, require_enabled=True):
 
     for name in environment_required(context):
         want((root / name).is_file(), f"desktop environment file staged: {name}")
+
+    for name in repo_required(context):
+        want((root / name).is_file(), f"persistent repo file staged: {name}")
 
     home = root / "home" / "piano"
     home_uid = home.stat().st_uid if home.is_dir() else None
