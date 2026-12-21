@@ -27,7 +27,7 @@
 
 Name:           kernel-piano
 Version:        7.3.10
-Release:        1.%{DEVICE_NAME}%{?dist}
+Release:        2.%{DEVICE_NAME}%{?dist}
 Summary:        Mainline Linux kernel with hardware fixes for Xiaomi Pad 8 Pro (piano)
 License:        GPL-2.0-only
 URL:            https://github.com/blu-sharky/linux-piano
@@ -163,6 +163,12 @@ depmod -a "$RELEASE" || exit 1
 /usr/lib/piano/piano-kernel-esp-update --release "$RELEASE" --manifest "$MANIFEST" || exit 1
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 7.3.10-2.piano
+- nt36532e 内核触控驱动合入 5 级自适应定点滤波、连续尾域质心、匈牙利多指追踪、
+  掌压锁存衰减、1 帧落指消抖、260/180 双阈值迟滞与动态逐屏电极校准加载，
+  默认关闭 BOE 屏易丢帧的 idle_scan（保留全套运行时模块参数）
+- 内核启用 CONFIG_SCHED_CLASS_EXT=y（帧感知 BPF 调度器）与 CONFIG_NTSYNC=m（ARM64 Wine/Steam）
+
 * Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 7.3.10-1.piano
 - 跟到 SunUEFI 6c7416b2 的 Linux 7.3.10 封存序列（539 条补丁），不再分叉维护历史下游源码补丁
 - 板级 DTB 切换为内核 Kbuild 编译的静态 qcom/sm8750-xiaomi-piano.dtb（内建 SoC 温区、

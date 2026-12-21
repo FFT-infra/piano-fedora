@@ -1,0 +1,7 @@
+#!/bin/sh
+# Reapply persisted Piano battery charge policy after resume from suspend.
+case "${1:-}" in
+    post)
+        /usr/bin/piano-charge-policy restore || :
+        ;;
+esac

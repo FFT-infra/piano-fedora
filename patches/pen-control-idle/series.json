@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "target": "sunuefi",
+  "base": {
+    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
+  },
+  "note": "pen-control.py --follow 在无笔待机时不再被周边任意 BLE 广播唤醒反复调用 GetManagedObjects，消除 6-9% 待机 CPU 空转。",
+  "patches": [
+    {
+      "file": "0001-pen-control-idle-backoff.patch",
+      "summary": "仅对 Focus Pen 设备或配对笔地址触发 BlueZ 唤醒并将空闲等待切片放宽到 150ms / 5s 兜底",
+      "targets": {
+        "linux/bsp/common/usr/lib/piano/pen-control.py": "1cdb4d11578615adfca0f3f9b092c80bad809e969ef9d591dd03112ba43283c5"
+      },
+      "creates": []
+    }
+  ]
+}

@@ -6,7 +6,7 @@
 
 Name:           piano-fedora-configs
 Version:        0.1.0
-Release:        24%{?dist}
+Release:        25%{?dist}
 Summary:        System configuration, hardware fixes and power management for Xiaomi Pad 8 Pro (piano)
 License:        MIT AND BSD-2-Clause-Patent AND GPL-2.0-only
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -16,6 +16,7 @@ BuildArch:      noarch
 BuildRequires:  systemd-rpm-macros
 Requires:       systemd
 Requires:       qbootctl
+Requires:       chrony
 Requires:       util-linux
 Requires:       f2fs-tools
 Requires:       python3-evdev
@@ -75,6 +76,7 @@ cp -a usr etc %{buildroot}/
 # rescue helper as /usr/local/sbin/... still work, because that directory is a
 # symlink to bin.
 chmod 0755 %{buildroot}%{_bindir}/* %{buildroot}%{_libexecdir}/*
+chmod 0755 %{buildroot}%{_prefix}/lib/systemd/system-sleep/* || true
 chmod 0755 %{buildroot}/usr/local/bin/* %{buildroot}%{_prefix}/lib/piano/* || true
 # DMA 校验模块由 piano-ram-hardware-prepare 按原文件 SHA256 import，不是可执行入口；
 # 与 stage-rootfs-payload.py 保持 0644，避免 RPM brp-mangle-shebangs 改写首行。
@@ -86,6 +88,7 @@ ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 # exclude=kernel-piano，noreplace 会把它留成旧文件，升级永远拿不到内核。
 # 与下面看门狗那条是同一个理由：要换掉的是文件内容，不是保护本地改动。
 %config %{_sysconfdir}/yum.repos.d/piano-fedora-copr.repo
+%config(noreplace) %{_sysconfdir}/chrony.d/piano.conf
 %config(noreplace) %{_sysconfdir}/systemd/system/qbootctl.service.d/piano.conf
 %config(noreplace) %{_sysconfdir}/systemd/sleep.conf.d/piano.conf
 %config(noreplace) %{_sysconfdir}/systemd/logind.conf.d/piano.conf
@@ -115,6 +118,7 @@ ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 %{_unitdir}/piano-clock-restore.service
 %{_unitdir}/piano-clock-save.service
 %{_unitdir}/piano-clock-save.timer
+%{_unitdir}/piano-charge-policy.service
 %{_unitdir}/piano-fake-tablet-mode.service
 %{_unitdir}/piano-physical-platform.service
 %{_unitdir}/piano-first-boot-ssh-key.service
@@ -122,14 +126,18 @@ ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 %{_unitdir}/piano-wait-display.service
 %{_unitdir}/piano-selinux-policy.service
 %{_prefix}/lib/systemd/system-shutdown/f2fs-root-shutdown
+%{_prefix}/lib/systemd/system-sleep/piano-charge-policy
 %{_unitdir}/piano-linux-debug.service
 %{_userunitdir}/piano-power-button.service
 %{_userunitdir}/piano-plasma-power-button.service
+%{_userunitdir}/piano-speaker-rotation.service
 %{_userunitdir}/graphical-session.target.wants/piano-power-button.service
 %{_userunitdir}/graphical-session.target.wants/piano-plasma-power-button.service
+%{_userunitdir}/graphical-session.target.wants/piano-speaker-rotation.service
 
 %{_libexecdir}/piano-clock-restore
 %{_libexecdir}/piano-clock-save
+%{_libexecdir}/piano-speaker-rotation
 %{_libexecdir}/piano-wait-display
 %{_libexecdir}/piano-fake-tablet-mode
 %{_libexecdir}/piano-physical-platform
@@ -144,6 +152,7 @@ ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 %{_prefix}/lib/piano/piano_dma_contexts.py
 %{_prefix}/lib/piano/piano-boot-task-snapshot
 
+%{_bindir}/piano-charge-policy
 %{_bindir}/piano-collect-boot
 %{_bindir}/sunuefi-next-boot
 %{_bindir}/piano-next-boot
@@ -169,8 +178,8 @@ ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 %{_datadir}/polkit-1/rules.d/49-piano-boot-request.rules
 
 %post
-%systemd_post piano-clock-restore.service piano-clock-save.timer piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service
-systemctl enable piano-clock-restore.service piano-clock-save.timer piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service qbootctl.service || :
+%systemd_post piano-clock-restore.service piano-clock-save.timer piano-charge-policy.service piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service
+systemctl enable piano-clock-restore.service piano-clock-save.timer piano-charge-policy.service piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service qbootctl.service chronyd.service || :
 # 两个电源键助手的 vendor wants 链接都由包提供，单元各自的
 # ConditionEnvironment 决定当前会话跑哪一个，装配脚本不再按桌面档建链接。
 # 旧安装把 piano-power-button 当 system 单元 enable 过，rpm 只会删
@@ -193,10 +202,10 @@ systemctl --no-reload disable piano-boot-request-autoconfig.service >/dev/null 2
 rm -f /etc/systemd/system/multi-user.target.wants/piano-boot-request-autoconfig.service
 
 %preun
-%systemd_preun piano-clock-restore.service piano-clock-save.timer piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service
+%systemd_preun piano-clock-restore.service piano-clock-save.timer piano-charge-policy.service piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service
 
 %postun
-%systemd_postun_with_restart piano-clock-restore.service piano-clock-save.timer piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service
+%systemd_postun_with_restart piano-clock-restore.service piano-clock-save.timer piano-charge-policy.service piano-fake-tablet-mode.service piano-physical-platform.service xiaomi-charger-mode.service
 
 %posttrans
 # 运行中的系统：uperf 在这次事务里卸掉了，带温区的设备树要到重启才生效。让守卫按
@@ -209,6 +218,13 @@ if [ -d /run/systemd/system ]; then
 fi
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-25
+- 接入 chrony（chronyd.service + /etc/chrony.d/piano.conf makestep）并将 piano-clock-restore/save
+  升级为基于 PMIC rtc0 增量偏移计算，离线关机后也能准确还原时间
+- 新增 piano-charge-policy 工具、开机恢复服务与睡眠恢复钩子，持久化控制旁路停充
+  （charge_behaviour）与充电上限阈值（charge_control_end_threshold）
+- 新增桌面无关的 piano-speaker-rotation 用户服务，监听 iio-sensor-proxy 在倒置横屏时交换声道
+
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-24
 - /usr/lib/piano/piano_dma_*.py 保持 0644 并从 brp-mangle-shebangs 排除：
   SunUEFI 6c7416b2 将两个校验模块首行改为 #!/usr/bin/env python3，0755 会触发

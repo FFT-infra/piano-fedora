@@ -1,0 +1,14 @@
+[Unit]
+Description=Piano stereo speaker rotation via iio-sensor-proxy
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service
+ConditionPathExists=/usr/bin/pw-cli
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/piano-speaker-rotation
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

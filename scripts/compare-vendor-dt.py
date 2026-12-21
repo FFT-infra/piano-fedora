@@ -278,21 +278,60 @@ def main():
     read_fdt = read_fdt_module(args.sunuefi)
     shipped_path = args.dtb or args.sunuefi / "vendor/piano-linux/board.dtb"
     release = json.loads((args.sunuefi / "config/release.json").read_text())
+    names = list(release["kernel"].get("additional_dtb_overlays") or [])
+    if release["kernel"].get("cpu_model_overlay"):
+        names.insert(0, release["kernel"]["cpu_model_overlay"])
+    names = [name for name in names if name not in NEEDS_KERNEL_SOURCE]
 
     with tempfile.TemporaryDirectory(prefix="vendor-dt-") as directory:
         work = Path(directory)
         composed, applied, skipped = compose_vendor(args.vendor, tool, work)
         vendor_data = composed.read_bytes()
-    shipped_data = shipped_path.read_bytes()
     vendor_tree = read_fdt(vendor_data)["tree"]
+
+    # SunUEFI 7472073 起板级设备树由内核 Kbuild 直接从 sm8750-xiaomi-piano.dts 编译，
+    # 不再有 vendor/piano-linux/board.dtb 与独立 overlay 列表。此处输出静态 DTS 报告，
+    # 避免 vendor-dt 任务因旧路径不存在报错。
+    if not names and not shipped_path.is_file():
+        report = {
+            "mode": "kbuild-static-dts",
+            "shipped": {"path": release["kernel"].get("dtb_path", "qcom/sm8750-xiaomi-piano.dtb"),
+                        "bytes": 0},
+            "vendor_composed_bytes": len(vendor_data),
+            "vendor_composition": {"applied": applied, "skipped": skipped},
+            "roots": {
+                "vendor": {name: vendor_tree["/"].get(name, b"").rstrip(b"\0").decode(errors="replace")
+                           for name in ("model", "compatible")},
+                "shipped": {"model": "", "compatible": ""},
+            },
+            "production_overlays": [],
+            "overlays": [],
+            "missing_in_vendor_known": [],
+            "missing_in_vendor_unexplained": [],
+        }
+        (args.output / "report.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+        (args.output / "report.md").write_text(
+            "# 厂商 DT 对照\n\n"
+            f"- 出货 DTB 已切换为 Kbuild 静态编译（`{report['shipped']['path']}`），"
+            "无独立 `.dtso` overlay 待对照。\n"
+            f"- 厂商组合 DTB：{len(vendor_data)} 字节，叠加 {len(applied)} 个 overlay。\n"
+        )
+        print(json.dumps({
+            "mode": "kbuild-static-dts",
+            "overlays": 0,
+            "targets": 0,
+            "missing_in_shipped": 0,
+            "provided_by_overlay": 0,
+            "missing_in_vendor": 0,
+            "missing_in_vendor_unexplained": 0,
+            "report": str(args.output)}, indent=2))
+        return
+
+    shipped_data = shipped_path.read_bytes()
     shipped_tree = read_fdt(shipped_data)["tree"]
     vendor_symbols = symbols(read_fdt, vendor_data)
     shipped_symbols = symbols(read_fdt, shipped_data)
-
-    names = list(release["kernel"]["additional_dtb_overlays"])
-    if release["kernel"].get("cpu_model_overlay"):
-        names.insert(0, release["kernel"]["cpu_model_overlay"])
-    names = [name for name in names if name not in NEEDS_KERNEL_SOURCE]
 
     overlays = []
     provided = {}

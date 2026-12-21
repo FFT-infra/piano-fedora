@@ -197,7 +197,7 @@ jobs:
               dnf -y install rpm-build redhat-rpm-config dnf5-plugins rpmdevtools \
                 git curl tar xz zstd patch createrepo_c \
                 gcc gcc-c++ make cmake meson ninja-build \
-                systemd-rpm-macros json-devel glib2-devel \
+                systemd-devel systemd-rpm-macros json-devel glib2-devel \
                 libqmi-devel libmbim-devel protobuf-c-devel \
                 protobuf-c-compiler protobuf-compiler python3-devel \
                 vala libva-devel libdrm-devel pkgconf-pkg-config \

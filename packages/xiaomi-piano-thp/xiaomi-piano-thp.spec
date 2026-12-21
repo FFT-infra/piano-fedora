@@ -2,7 +2,7 @@
 
 Name:           xiaomi-piano-thp
 Version:        0.2.0
-Release:        8%{?dist}
+Release:        9%{?dist}
 Summary:        Pen initializer unit and touch and pen calibration data for Xiaomi Pad 8 Pro (piano)
 License:        MIT
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -36,6 +36,25 @@ Pro (SM8750 piano). The kernel decodes fingers and the pen; this package ships:
 %install
 mkdir -p %{buildroot}
 cp -a usr etc %{buildroot}/
+# 由单一真源 JSON 生成内核 nt36532e_ts 通过 firmware_request_nowarn() 读取的
+# 电极映射与边缘拉伸配置，不入库第二份副本。
+mkdir -p %{buildroot}%{_prefix}/lib/firmware/novatek
+python3 - %{buildroot}%{_datadir}/piano/touch %{buildroot}%{_prefix}/lib/firmware/novatek <<'PY'
+import json, sys
+from pathlib import Path
+src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+for vendor in ("boe", "csot"):
+    cal = json.loads((src / f"piano-{vendor}.json").read_text())["calibration"]
+    lines = [
+        f"edge_base={cal['edge_base']}",
+        f"edge_gain={cal['edge_gain']}",
+        f"edge_size={cal['edge_size']}",
+        "row_map=" + ",".join(str(x) for x in cal["row_map"]),
+        "column_map=" + ",".join(str(x) for x in cal["column_map"]),
+    ]
+    (dst / f"piano-{vendor}-touch.cfg").write_text("\n".join(lines) + "\n")
+PY
+chmod 0644 %{buildroot}%{_prefix}/lib/firmware/novatek/piano-*-touch.cfg
 
 %files
 # piano-touch-view, pen-control.py 与 piano-pen-offline 归 piano-runtime：
@@ -46,6 +65,8 @@ cp -a usr etc %{buildroot}/
 %dir %{_datadir}/piano/touch
 %{_datadir}/piano/touch/piano-csot.json
 %{_datadir}/piano/touch/piano-boe.json
+%{_prefix}/lib/firmware/novatek/piano-csot-touch.cfg
+%{_prefix}/lib/firmware/novatek/piano-boe-touch.cfg
 %dir %{_datadir}/piano/pen
 %{_datadir}/piano/pen/p81c-radio.json
 %dir %{_datadir}/piano/pen/calibration
@@ -64,6 +85,10 @@ cp -a usr etc %{buildroot}/
 %systemd_postun_with_restart piano-touch.service
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.2.0-9
+- 从现有 piano-{boe,csot}.json 在安装期生成 /usr/lib/firmware/novatek/piano-{boe,csot}-touch.cfg，
+  供内核 nt36532e_ts 通过 firmware_request_nowarn() 动态加载逐屏电极映射与边缘拉伸参数
+
 * Sat Nov 28 2026 FFT-infra <dev@piano.invalid> - 0.2.0-8
 - 删掉 piano-thp-live 与仓库里编它的那份源码：手指与笔由内核解码，没有 unit 启动它，
   用户态的兜底是 piano-runtime 的 piano-touch-view。本包不再编译任何东西

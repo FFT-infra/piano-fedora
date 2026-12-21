@@ -36,6 +36,7 @@
     "tqftpserv",
     "fastrpc",
     "qbootctl",
+    "chrony",
     "alsa-utils",
     "alsa-ucm",
     "rtkit",

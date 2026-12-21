@@ -81,6 +81,12 @@
       "ref": "main",
       "commit": "d9aa8fb1cf91e45224244726a5d639f45e5538e2",
       "role": "固定的手指处理核心、校准提取器和相机 NEON 转换；保留 SunUEFI 的唯一读帧与手写笔所有者"
+    },
+    "phonewave": {
+      "url": "https://github.com/denialwm/phonewave.git",
+      "ref": "main",
+      "commit": "0e793453f0e4241d845fc57aaf213355ba1504d4",
+      "role": "Denial 移动硬件配套工具：GPU 硬件录屏 screen-record、功耗统计 battery-statsd 与 USB 防睡死守护进程"
     }
   }
 }

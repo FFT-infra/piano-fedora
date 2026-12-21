@@ -1,0 +1,2484 @@
+diff --git a/patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch b/patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch
+new file mode 100644
+index 0000000..f2a5373
+--- /dev/null
++++ b/patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch
+@@ -0,0 +1,2443 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: FFT-infra <dev@piano.invalid>
++Date: Tue, 22 Dec 2026 03:00:00 +0800
++Subject: [PATCH] Input: nt36532e - add 5-stage adaptive finger filter,
++ continuous-tail centroid, and panel calibration
++
++Port the 5-stage adaptive finger filter (JitterLock, AxisLock, 4-state
++adaptive Kalman, and turn-blended Motion stage) from yzddmr6/xiaomipad-8pro-mainline
++(xiaomi-sheng-thp) to pure 64-bit Q16.16 fixed-point C in the kernel IRQ
++thread, and upgrade the matrix contact decoder:
++
++- Suppress flat low-amplitude noise ripples (domainFrameHistoryFilter) and
++  compute continuous-tail whole-domain centroids with Voronoi splitting to
++  eliminate 3x3 box-hopping jitter during slow drags.
++- Add velocity-extrapolated Hungarian global multi-finger slot assignment,
++  1-frame touchdown pre-warm debounce, 260/180 down/hold hysteresis, 1-frame
++  miss tolerance, shape-based palm latch/decay, and 8-frame quiet baseline
++  refresh.
++- Load per-panel 40x60 electrode calibration and edge-stretch parameters via
++  firmware_request_nowarn() (novatek/piano-{boe,csot}-touch.cfg) with uniform
++  grid fallback.
++- Expose idle_scan (default off to avoid BOE doze header_errors), finger_filter,
++  use_calibration, touch_threshold, hold_threshold, hold_frames, and
++  debounce_frames as runtime module parameters.
++
++Based-on: yzddmr6/xiaomipad-8pro-mainline (https://github.com/yzddmr6/xiaomipad-8pro-mainline)
++Signed-off-by: FFT-infra <dev@piano.invalid>
++---
++ drivers/input/touchscreen/nt36532e/Makefile   |   2 +-
++ .../touchscreen/nt36532e/nt36xxx-filter.c     | 774 ++++++++++++++++++
++ .../touchscreen/nt36532e/nt36xxx-filter.h     | 125 +++
++ .../touchscreen/nt36532e/nt36xxx-matrix.c     | 728 +++++++++++++---
++ .../touchscreen/nt36532e/nt36xxx-matrix.h     |  36 +-
++ drivers/input/touchscreen/nt36532e/nt36xxx.c  | 333 ++++++--
++ drivers/input/touchscreen/nt36532e/nt36xxx.h  |   9 +-
++ 7 files changed, 1832 insertions(+), 175 deletions(-)
++ create mode 100644 drivers/input/touchscreen/nt36532e/nt36xxx-filter.c
++ create mode 100644 drivers/input/touchscreen/nt36532e/nt36xxx-filter.h
++
++diff --git a/drivers/input/touchscreen/nt36532e/Makefile b/drivers/input/touchscreen/nt36532e/Makefile
++index a5b7c55e7..006dee415 100644
++--- a/drivers/input/touchscreen/nt36532e/Makefile
+++++ b/drivers/input/touchscreen/nt36532e/Makefile
++@@ -6,4 +6,4 @@
++ # Each configuration option enables a list of files.
++ 
++ obj-$(CONFIG_TOUCHSCREEN_NT36532E_SPI) += nt36532e_ts.o
++-nt36532e_ts-y := nt36xxx.o nt36xxx_fw_update.o nt36xxx-matrix.o nt36xxx-pen.o nt36xxx-pen-input.o
+++nt36532e_ts-y := nt36xxx.o nt36xxx_fw_update.o nt36xxx-matrix.o nt36xxx-filter.o nt36xxx-pen.o nt36xxx-pen-input.o
++diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx-filter.c b/drivers/input/touchscreen/nt36532e/nt36xxx-filter.c
++new file mode 100644
++index 000000000..d1e1b827f
++--- /dev/null
+++++ b/drivers/input/touchscreen/nt36532e/nt36xxx-filter.c
++@@ -0,0 +1,774 @@
+++// SPDX-License-Identifier: GPL-2.0-only AND Apache-2.0
+++/*
+++ * Five-stage adaptive finger filter in 64-bit Q16.16 fixed-point arithmetic.
+++ * Based on xiaomi-sheng-thp / yzddmr6/xiaomipad-8pro-mainline nvt_finger_filter.
+++ */
+++#include "nt36xxx-filter.h"
+++
+++#ifdef __KERNEL__
+++#include <linux/math.h>
+++#include <linux/math64.h>
+++#include <linux/minmax.h>
+++#include <linux/string.h>
+++#else
+++#include <math.h>
+++#include <stdlib.h>
+++#include <string.h>
+++static inline s64 div64_s64(s64 a, s64 b) { return a / b; }
+++static inline u64 div64_u64(u64 a, u64 b) { return a / b; }
+++static inline u32 int_sqrt64(u64 x) { return (u32)sqrt((double)x); }
+++#define clamp(val, lo, hi) ((val) < (lo) ? (lo) : ((val) > (hi) ? (hi) : (val)))
+++#define min(a, b) ((a) < (b) ? (a) : (b))
+++#define max(a, b) ((a) > (b) ? (a) : (b))
+++#endif
+++
+++#define NVT_FP_SHIFT 16
+++#define NVT_FP_ONE (1LL << NVT_FP_SHIFT)
+++#define NVT_FP_HALF (1LL << (NVT_FP_SHIFT - 1))
+++
+++/* 24 px first lock, 18 stable frames, 3 px/frame boundary step (10x units) */
+++#define NVT_JITTER_FIRST_LOCK_DIST 240
+++#define NVT_JITTER_STABLE_FRAMES 18
+++#define NVT_JITTER_BOUNDARY_STEP 30
+++
+++static inline s32 nvt_abs32(s32 v)
+++{
+++	return v < 0 ? -v : v;
+++}
+++
+++static inline s64 nvt_abs64(s64 v)
+++{
+++	return v < 0 ? -v : v;
+++}
+++
+++static inline s64 nvt_fp_from_int(s32 v)
+++{
+++	return (s64)v << NVT_FP_SHIFT;
+++}
+++
+++static inline s32 nvt_fp_to_int_trunc(s64 v)
+++{
+++	if (v >= 0)
+++		return (s32)(v >> NVT_FP_SHIFT);
+++	return -(s32)((-v) >> NVT_FP_SHIFT);
+++}
+++
+++static inline s32 nvt_fp_to_int_round(s64 v)
+++{
+++	if (v >= 0)
+++		return (s32)((v + NVT_FP_HALF) >> NVT_FP_SHIFT);
+++	return -(s32)(((-v) + NVT_FP_HALF) >> NVT_FP_SHIFT);
+++}
+++
+++static inline s64 nvt_fp_mul(s64 a, s64 b)
+++{
+++	return (a * b) >> NVT_FP_SHIFT;
+++}
+++
+++static inline s32 nvt_move_toward_excess(s32 center, s32 current, s32 excess)
+++{
+++	if (excess <= 0)
+++		return center;
+++	return current < center ? center - excess : center + excess;
+++}
+++
+++static inline s32 nvt_interp_int(s32 center, s32 current, s32 num, s32 den)
+++{
+++	s64 n;
+++
+++	if (den <= 0)
+++		return center;
+++	n = min(num, den);
+++	return (s32)div64_s64((s64)current * n + (s64)center * (den - n) +
+++			      den / 2, den);
+++}
+++
+++void nvt_finger_filter_reset_slot(struct nvt_finger_filter *f, int slot)
+++{
+++	if (!f || slot < 0 || slot >= NVT_FILTER_SLOTS)
+++		return;
+++	memset(&f->jitter[slot], 0, sizeof(f->jitter[slot]));
+++	memset(&f->kalman[slot], 0, sizeof(f->kalman[slot]));
+++	memset(&f->velocity[slot], 0, sizeof(f->velocity[slot]));
+++	memset(&f->motion[slot], 0, sizeof(f->motion[slot]));
+++	memset(&f->axis_lock[slot], 0, sizeof(f->axis_lock[slot]));
+++}
+++
+++void nvt_finger_filter_reset(struct nvt_finger_filter *f)
+++{
+++	int i;
+++
+++	if (!f)
+++		return;
+++	for (i = 0; i < NVT_FILTER_SLOTS; i++)
+++		nvt_finger_filter_reset_slot(f, i);
+++}
+++
+++void nvt_finger_filter_init(struct nvt_finger_filter *f, s32 width, s32 height)
+++{
+++	if (!f)
+++		return;
+++	memset(f, 0, sizeof(*f));
+++	f->width = width;
+++	f->height = height;
+++}
+++
+++/* Stage 1: Jitter lock (deadzone lock + smooth release interpolation) */
+++static struct nvt_filter_coord nvt_stage_jitter(
+++	struct nvt_filter_jitter *st, int status,
+++	struct nvt_filter_coord coord, bool skip, bool *interpolated)
+++{
+++	struct nvt_filter_coord out = coord;
+++
+++	*interpolated = false;
+++	if (status == 1 || !st->initialized) {
+++		memset(st, 0, sizeof(*st));
+++		st->initialized = true;
+++		st->locked = true;
+++		st->age = 1;
+++		st->center_x = coord.x;
+++		st->center_y = coord.y;
+++		st->output = coord;
+++		return coord;
+++	}
+++	if (status != 2 || skip)
+++		return coord;
+++
+++	if (st->locked) {
+++		s32 dist = NVT_JITTER_FIRST_LOCK_DIST >>
+++			   (st->age >= NVT_JITTER_STABLE_FRAMES ? 1 : 0);
+++		s32 dx, dy, excess_x, excess_y;
+++
+++		st->lock_x = dist;
+++		st->lock_y = dist;
+++		dx = nvt_abs32(coord.x - st->center_x);
+++		dy = nvt_abs32(coord.y - st->center_y);
+++		excess_x = dx - st->lock_x;
+++		excess_y = dy - st->lock_y;
+++		if (dx <= st->lock_x && dy <= st->lock_y) {
+++			out.x = st->center_x;
+++			out.y = st->center_y;
+++		} else if (excess_x <= NVT_JITTER_BOUNDARY_STEP &&
+++			   excess_y <= NVT_JITTER_BOUNDARY_STEP) {
+++			st->center_x = nvt_move_toward_excess(st->center_x,
+++							      coord.x, excess_x);
+++			st->center_y = nvt_move_toward_excess(st->center_y,
+++							      coord.y, excess_y);
+++			out.x = st->center_x;
+++			out.y = st->center_y;
+++		} else {
+++			st->locked = false;
+++			st->moving = true;
+++			st->move_count = 0;
+++		}
+++		st->frame_count++;
+++	}
+++
+++	if (st->moving) {
+++		s32 capped, interp_frames;
+++		s64 rx, ry;
+++		u32 remaining;
+++
+++		*interpolated = true;
+++		st->move_count++;
+++		capped = min(st->frame_count, 8);
+++		interp_frames = capped > 4 ? capped : 5;
+++		out.x = nvt_interp_int(st->center_x, coord.x,
+++				       st->move_count, interp_frames);
+++		out.y = nvt_interp_int(st->center_y, coord.y,
+++				       st->move_count, interp_frames);
+++		rx = coord.x - out.x;
+++		ry = coord.y - out.y;
+++		remaining = int_sqrt64((u64)(rx * rx + ry * ry));
+++		if (st->move_count >= interp_frames || remaining < 30)
+++			st->moving = false;
+++	}
+++
+++	st->age++;
+++	st->output = out;
+++	return out;
+++}
+++
+++/* Stage 2: Independent X/Y axis lock */
+++static s32 nvt_axis_release_one(s32 current, s32 locked, s32 *count,
+++				bool *active, s32 lock_threshold)
+++{
+++	s32 n, output;
+++
+++	(*count)++;
+++	n = min(*count, 5);
+++	output = (s32)((locked * (5 - n) + current * n + 2) / 5);
+++	if (*count >= 5 || nvt_abs32(current - output) < lock_threshold)
+++		*active = false;
+++	return output;
+++}
+++
+++static struct nvt_filter_coord nvt_stage_axis_lock(
+++	struct nvt_filter_axis_lock *st, int status,
+++	struct nvt_filter_coord coord, struct nvt_filter_coord vel_src,
+++	bool skip, bool jitter_active)
+++{
+++	const s32 lock_threshold = 30;
+++	const s32 stable_frames = 20;
+++	const s32 candidate_limit = 60;
+++	const s32 adaptive_threshold = 40;
+++	s32 raw_dx = 0, raw_dy = 0;
+++	s32 out_x, out_y;
+++	bool free_x = true;
+++
+++	if (status == 1 || !st->initialized) {
+++		memset(st, 0, sizeof(*st));
+++		st->initialized = true;
+++	} else {
+++		raw_dx = nvt_abs32(vel_src.x - st->previous_source.x);
+++		raw_dy = nvt_abs32(vel_src.y - st->previous_source.y);
+++	}
+++	st->previous_source = vel_src;
+++	if (skip || jitter_active)
+++		return coord;
+++
+++	out_x = coord.x;
+++	out_y = coord.y;
+++
+++	if (raw_dx > lock_threshold) {
+++		if (!st->locked_x)
+++			st->candidate_count_x = 0;
+++		free_x = !st->locked_x;
+++	} else if (st->locked_x) {
+++		free_x = false;
+++	} else if (!st->releasing_x) {
+++		s32 cand_delta = 0;
+++
+++		if (st->candidate_count_x == 0)
+++			st->candidate_start_x = out_x;
+++		else
+++			cand_delta = nvt_abs32(out_x - st->candidate_start_x);
+++		st->candidate_count_x++;
+++		if (raw_dx >= candidate_limit ||
+++		    st->candidate_count_x < stable_frames ||
+++		    cand_delta >= candidate_limit) {
+++			if (cand_delta >= candidate_limit) {
+++				st->candidate_count_x = 0;
+++				st->candidate_start_x = out_x;
+++			}
+++		} else {
+++			st->locked_x = true;
+++			st->locked_x_value = out_x;
+++			st->lock_count_x = 0;
+++			st->releasing_x = false;
+++			free_x = false;
+++		}
+++	}
+++
+++	if (raw_dy > lock_threshold) {
+++		if (!st->locked_y)
+++			st->candidate_count_y = 0;
+++	} else if (!st->locked_y && !st->releasing_y) {
+++		s32 cand_delta = 0;
+++
+++		if (st->candidate_count_y == 0)
+++			st->candidate_start_y = out_y;
+++		else
+++			cand_delta = nvt_abs32(out_y - st->candidate_start_y);
+++		st->candidate_count_y++;
+++		if (raw_dy >= candidate_limit ||
+++		    st->candidate_count_y < stable_frames ||
+++		    cand_delta >= candidate_limit) {
+++			if (cand_delta >= candidate_limit) {
+++				st->candidate_count_y = 0;
+++				st->candidate_start_y = out_y;
+++			}
+++		} else {
+++			st->locked_y = true;
+++			st->locked_y_value = out_y;
+++			st->lock_count_y = 0;
+++			st->releasing_y = false;
+++		}
+++	}
+++
+++	if (!free_x) {
+++		s32 dist = nvt_abs32(out_x - st->locked_x_value);
+++		s32 excess = dist - adaptive_threshold;
+++
+++		if (excess <= 0) {
+++			st->lock_count_x++;
+++			out_x = st->locked_x_value;
+++		} else if (dist <= lock_threshold) {
+++			out_x = st->locked_x_value;
+++		} else if (excess > lock_threshold) {
+++			st->locked_x = false;
+++			st->releasing_x = true;
+++			st->candidate_count_x = 0;
+++			st->release_count_x = 0;
+++		} else {
+++			st->locked_x_value += out_x < st->locked_x_value ?
+++					      -excess : excess;
+++			out_x = st->locked_x_value;
+++		}
+++	}
+++
+++	if (st->locked_y) {
+++		s32 dist = nvt_abs32(out_y - st->locked_y_value);
+++		s32 excess = dist - adaptive_threshold;
+++
+++		if (excess <= 0) {
+++			st->lock_count_y++;
+++			out_y = st->locked_y_value;
+++		} else if (dist <= lock_threshold) {
+++			out_y = st->locked_y_value;
+++		} else if (excess > lock_threshold) {
+++			st->locked_y = false;
+++			st->releasing_y = true;
+++			st->candidate_count_y = 0;
+++			st->release_count_y = 0;
+++		} else {
+++			st->locked_y_value += out_y < st->locked_y_value ?
+++					      -excess : excess;
+++			out_y = st->locked_y_value;
+++		}
+++	}
+++
+++	if (st->releasing_x)
+++		out_x = nvt_axis_release_one(out_x, st->locked_x_value,
+++					     &st->release_count_x,
+++					     &st->releasing_x, lock_threshold);
+++	if (st->releasing_y)
+++		out_y = nvt_axis_release_one(out_y, st->locked_y_value,
+++					     &st->release_count_y,
+++					     &st->releasing_y, lock_threshold);
+++
+++	return (struct nvt_filter_coord){ out_x, out_y };
+++}
+++
+++/* Stage 3: Velocity estimation + adaptive 4-state (2x2 decoupled) Kalman */
+++static void nvt_advance_velocity(struct nvt_filter_velocity *st, int status,
+++				 struct nvt_filter_coord src, u64 timestamp_ns)
+++{
+++	u64 ts_us = div64_u64(timestamp_ns, 1000);
+++	u64 elapsed_us;
+++	s64 dx, dy;
+++	u32 dist;
+++	s32 speed;
+++
+++	if (status == 1 || !st->initialized) {
+++		st->initialized = true;
+++		st->previous_source = src;
+++		st->previous_time_us = ts_us;
+++		st->instantaneous[0] = 0;
+++		st->instantaneous[1] = 0;
+++		st->instantaneous[2] = 0;
+++		st->average[0] = 0;
+++		st->average[1] = 0;
+++		st->average[2] = 0;
+++		return;
+++	}
+++
+++	dx = (s64)src.x - st->previous_source.x;
+++	dy = (s64)src.y - st->previous_source.y;
+++	elapsed_us = ts_us >= st->previous_time_us ?
+++		     ts_us - st->previous_time_us :
+++		     st->previous_time_us - ts_us;
+++	dist = int_sqrt64((u64)(dx * dx + dy * dy));
+++	speed = elapsed_us == 0 ? 0 :
+++		(s32)div64_u64((u64)dist * 1000, elapsed_us);
+++
+++	st->instantaneous[2] = st->instantaneous[1];
+++	st->instantaneous[1] = st->instantaneous[0];
+++	st->instantaneous[0] = speed;
+++	st->average[2] = st->average[1];
+++	st->average[1] = st->average[0];
+++	st->average[0] = (st->instantaneous[0] + st->instantaneous[1] +
+++			  st->instantaneous[2]) / 3;
+++	st->previous_source = src;
+++	st->previous_time_us = ts_us;
+++}
+++
+++static void nvt_update_adaptive(struct nvt_filter_velocity *st, int status)
+++{
+++	s32 first = 0, second = 0;
+++	s32 ax = st->adaptive_x;
+++	s32 ay = st->adaptive_y;
+++
+++	if (status == 1) {
+++		st->adaptive_hold = 0;
+++		first = 4;
+++	} else {
+++		s32 current = st->average[0];
+++		s32 previous = st->average[1];
+++		s32 older = st->average[2];
+++
+++		first = 10;
+++		if (current < 101) {
+++			second = 20;
+++			if (current - previous < 11)
+++				second = 40;
+++			if (previous - current < 11)
+++				first = second;
+++			second = 0;
+++			if (current < 15 && previous < 15 && older < 15) {
+++				bool cur_mid = (u32)(current - 5) < 5;
+++				bool prev_mid = (u32)(previous - 5) < 5;
+++				bool rising = previous <= older &&
+++					      current < previous &&
+++					      cur_mid && prev_mid;
+++				s32 rf = rising ? 20 : 0;
+++				s32 rs = rising ? 0 : 10;
+++
+++				first = rf;
+++				second = rs;
+++				if (current < previous) {
+++					bool stop = (u32)(current - 1) > 3 ||
+++						    older < previous;
+++					first = stop ? rf : 50;
+++					second = stop ? rs : 0;
+++				}
+++			}
+++		}
+++	}
+++
+++	if (first != 0 && second == 0) {
+++		ay = (100 * first) / 10;
+++		ax = (25 * first) / 10;
+++	} else if (second != 0 && first == 0) {
+++		ay = (20000 * 10) / second;
+++		ax = (5000 * 10) / second;
+++	}
+++
+++	if (status == 2) {
+++		if (st->previous_adaptive_y < ay &&
+++		    st->previous_adaptive_x < ax) {
+++			st->adaptive_hold = st->adaptive_hold == 0 ?
+++					    2 : st->adaptive_hold - 1;
+++		}
+++		if (ay <= st->previous_adaptive_y &&
+++		    ax <= st->previous_adaptive_x) {
+++			st->adaptive_hold = 0;
+++		}
+++	}
+++	if (st->adaptive_hold >= 1) {
+++		ax = st->previous_adaptive_x;
+++		ay = st->previous_adaptive_y;
+++	}
+++	if (ax <= 0)
+++		ax = 10;
+++	if (ay <= 0)
+++		ay = 40;
+++	st->adaptive_x = ax;
+++	st->adaptive_y = ay;
+++	st->previous_adaptive_x = ax;
+++	st->previous_adaptive_y = ay;
+++}
+++
+++static void nvt_kalman_axis_step(s64 s[2], s64 p[4], s64 meas_fp,
+++				 s64 cov_scale, s64 q_pos, s64 q_vel,
+++				 s64 *u00_out, s64 *res_out)
+++{
+++	s64 pred_s0 = s[0] + s[1];
+++	s64 pred_s1 = s[1];
+++	s64 u00 = p[0] + p[1] + p[2] + p[3];
+++	s64 u01 = p[1] + p[3];
+++	s64 u10 = p[2] + p[3];
+++	s64 u11 = p[3];
+++	s64 pp00 = nvt_fp_mul(u00, cov_scale) + q_pos;
+++	s64 pp01 = nvt_fp_mul(u01, cov_scale);
+++	s64 pp10 = nvt_fp_mul(u10, cov_scale);
+++	s64 pp11 = nvt_fp_mul(u11, cov_scale) + q_vel;
+++	s64 denom = NVT_FP_ONE + pp00;
+++	s64 k0, k1, res;
+++
+++	if (denom <= 0)
+++		denom = NVT_FP_ONE;
+++	/* k0 = pp00 / (1 + pp00) in Q16.16, bounded in [0, FP_ONE] */
+++	k0 = div64_s64(pp00 << NVT_FP_SHIFT, denom);
+++	k1 = div64_s64(pp10 << NVT_FP_SHIFT, denom);
+++	res = meas_fp - pred_s0;
+++
+++	s[0] = pred_s0 + nvt_fp_mul(k0, res);
+++	s[1] = pred_s1 + nvt_fp_mul(k1, res);
+++
+++	p[0] = nvt_fp_mul(NVT_FP_ONE - k0, pp00);
+++	p[1] = nvt_fp_mul(NVT_FP_ONE - k0, pp01);
+++	p[2] = pp10 - nvt_fp_mul(k1, pp00);
+++	p[3] = pp11 - nvt_fp_mul(k1, pp01);
+++
+++	/* Guard against runaway covariance */
+++	p[0] = clamp(p[0], 0LL, 10000LL << NVT_FP_SHIFT);
+++	p[3] = clamp(p[3], 0LL, 10000LL << NVT_FP_SHIFT);
+++
+++	*u00_out = u00;
+++	*res_out = res;
+++}
+++
+++static struct nvt_filter_coord nvt_stage_kalman(
+++	struct nvt_filter_kalman *kf, struct nvt_filter_velocity *vel,
+++	int status, struct nvt_filter_coord coord,
+++	struct nvt_filter_coord vel_src, u64 timestamp_ns, bool skip)
+++{
+++	s64 q_used, q_pos, q_vel;
+++	s64 ux00, uy00, res_x, res_y;
+++	s64 rx_q8, ry_q8, rx_sq, ry_sq;
+++	s64 dx_q8, dy_q8, state_dist_q8, innov_dist_q8, geom_q8;
+++	s64 cov_total, scale;
+++
+++	nvt_advance_velocity(vel, status, vel_src, timestamp_ns);
+++	if (skip)
+++		return coord;
+++	nvt_update_adaptive(vel, status);
+++
+++	if (status == 1 || !kf->initialized) {
+++		memset(kf, 0, sizeof(*kf));
+++		kf->initialized = true;
+++		kf->cov_scale = NVT_FP_ONE;
+++		kf->process_noise = (NVT_FP_ONE + 50) / 100; /* 0.01 */
+++		kf->sx[0] = nvt_fp_from_int(coord.x);
+++		kf->sx[1] = 0;
+++		kf->sy[0] = nvt_fp_from_int(coord.y);
+++		kf->sy[1] = 0;
+++		kf->previous_x = kf->sx[0];
+++		kf->previous_y = kf->sy[0];
+++		kf->px[0] = nvt_fp_from_int(10);
+++		kf->px[3] = nvt_fp_from_int(2);
+++		kf->py[0] = nvt_fp_from_int(10);
+++		kf->py[3] = nvt_fp_from_int(2);
+++		return coord;
+++	}
+++
+++	q_used = kf->process_noise;
+++	q_pos = q_used >> 3;               /* * 0.125 */
+++	q_vel = div64_s64(q_used, 80);     /* / 10 * 0.125 */
+++
+++	nvt_kalman_axis_step(kf->sx, kf->px, nvt_fp_from_int(coord.x),
+++			     kf->cov_scale, q_pos, q_vel, &ux00, &res_x);
+++	nvt_kalman_axis_step(kf->sy, kf->py, nvt_fp_from_int(coord.y),
+++			     kf->cov_scale, q_pos, q_vel, &uy00, &res_y);
+++
+++	/* residual_x = (res_x^2 + residual_x * 0.95) / 1.95 (in Q16.16) */
+++	rx_q8 = clamp(res_x >> 8, -8388608LL, 8388608LL);
+++	ry_q8 = clamp(res_y >> 8, -8388608LL, 8388608LL);
+++	rx_sq = rx_q8 * rx_q8; /* Q8 * Q8 = Q16 */
+++	ry_sq = ry_q8 * ry_q8;
+++	kf->residual_x = div64_s64(rx_sq * 100 + kf->residual_x * 95, 195);
+++	kf->residual_y = div64_s64(ry_sq * 100 + kf->residual_y * 95, 195);
+++
+++	dx_q8 = clamp((kf->sx[0] - kf->previous_x) >> 8, -8388608LL, 8388608LL);
+++	dy_q8 = clamp((kf->sy[0] - kf->previous_y) >> 8, -8388608LL, 8388608LL);
+++	state_dist_q8 = int_sqrt64((u64)(dx_q8 * dx_q8 + dy_q8 * dy_q8));
+++	innov_dist_q8 = int_sqrt64((u64)(rx_q8 * rx_q8 + ry_q8 * ry_q8));
+++	geom_q8 = int_sqrt64((u64)state_dist_q8 * (u64)innov_dist_q8);
+++	kf->process_noise = div64_s64(geom_q8 << 8, vel->adaptive_x);
+++
+++	kf->previous_x = kf->sx[0];
+++	kf->previous_y = kf->sy[0];
+++
+++	cov_total = ux00 + uy00;
+++	scale = NVT_FP_ONE;
+++	if (cov_total > 0) {
+++		s64 num = kf->residual_x + kf->residual_y -
+++			  2 * (q_used + NVT_FP_ONE);
+++		s64 num_scaled = div64_s64(num, vel->adaptive_y);
+++		s64 lo = kf->cov_scale - div64_s64(NVT_FP_ONE, 10);   /* -0.10 */
+++		s64 hi = kf->cov_scale + div64_s64(NVT_FP_ONE * 2, 100); /* +0.02 */
+++		s64 max_scale = div64_s64(NVT_FP_ONE * 16, 10);       /* 1.60 */
+++
+++		if (num_scaled <= 0)
+++			scale = 0;
+++		else if (num_scaled >= cov_total * 2)
+++			scale = NVT_FP_ONE * 2;
+++		else
+++			scale = div64_s64(num_scaled << NVT_FP_SHIFT, cov_total);
+++
+++		scale = clamp(scale, lo, hi);
+++		scale = clamp(scale, NVT_FP_ONE, max_scale);
+++	}
+++	kf->cov_scale = scale;
+++
+++	return (struct nvt_filter_coord){
+++		nvt_fp_to_int_trunc(kf->sx[0]),
+++		nvt_fp_to_int_trunc(kf->sy[0]),
+++	};
+++}
+++
+++/* Stage 4: Edge-aware turn-blended motion smoothing */
+++static struct nvt_filter_coord nvt_stage_motion(
+++	struct nvt_filter_motion *st, s32 width, s32 height,
+++	int status, struct nvt_filter_coord coord, bool skip)
+++{
+++	const s32 base_distance = 90;
+++	const s32 edge_limit = 80;
+++	const s32 ramp_distance = 400;
+++	const s32 pred_weight_dist = 300;
+++	const s32 ramp_frames = 40;
+++	s64 in_x, in_y, prev_dist, pred_x, pred_y, pred_dx, pred_dy;
+++	s64 cross_q16, pred_dist, weight_fp, w01, mixed_x, mixed_y;
+++	s64 mixed_dist, edge_fp, lim_x, lim_y, target_blend, blend;
+++	s64 out_x, out_y, w_fp, h_fp;
+++	s32 edge_x, edge_y, edge, trans_dist, abs_turn;
+++	s32 rx, ry;
+++
+++	if (skip)
+++		return coord;
+++	if (status == 1 || !st->initialized) {
+++		memset(st, 0, sizeof(*st));
+++		st->initialized = true;
+++		st->age = 0;
+++		st->anchor_x = nvt_fp_from_int(coord.x);
+++		st->anchor_y = nvt_fp_from_int(coord.y);
+++		st->previous_x = st->anchor_x;
+++		st->previous_y = st->anchor_y;
+++		st->older_x = st->anchor_x;
+++		st->older_y = st->anchor_y;
+++		return coord;
+++	}
+++
+++	w_fp = nvt_fp_from_int(width);
+++	h_fp = nvt_fp_from_int(height);
+++	in_x = nvt_fp_from_int(coord.x);
+++	in_y = nvt_fp_from_int(coord.y);
+++
+++	edge_x = coord.x <= width / 2 ? coord.x : width - coord.x;
+++	edge_y = coord.y <= height / 2 ? coord.y : height - coord.y;
+++	edge = min(min(edge_x, edge_y), edge_limit);
+++	edge = max(edge, edge_limit / 2);
+++	trans_dist = base_distance - edge;
+++
+++	prev_dist = nvt_abs64(st->previous_x - st->older_x) +
+++		    nvt_abs64(st->previous_y - st->older_y);
+++	pred_x = in_x;
+++	pred_y = in_y;
+++	pred_dx = in_x - st->previous_x;
+++	pred_dy = in_y - st->previous_y;
+++
+++	if (prev_dist > 0) {
+++		s64 in_dist = nvt_abs64(in_x - st->previous_x) +
+++			      nvt_abs64(in_y - st->previous_y);
+++		s64 rx_unit = div64_s64((st->previous_x - st->older_x) <<
+++					NVT_FP_SHIFT, prev_dist);
+++		s64 ry_unit = div64_s64((st->previous_y - st->older_y) <<
+++					NVT_FP_SHIFT, prev_dist);
+++
+++		pred_x = clamp(st->previous_x + nvt_fp_mul(rx_unit, in_dist),
+++			       0LL, w_fp);
+++		pred_y = clamp(st->previous_y + nvt_fp_mul(ry_unit, in_dist),
+++			       0LL, h_fp);
+++		pred_dx = pred_x - st->previous_x;
+++		pred_dy = pred_y - st->previous_y;
+++	}
+++
+++	cross_q16 = ((in_y - st->previous_y) >> 8) * (pred_dx >> 8) -
+++		    ((in_x - st->previous_x) >> 8) * (pred_dy >> 8);
+++	if (cross_q16 >= NVT_FP_ONE)
+++		st->turn++;
+++	else if (cross_q16 <= -NVT_FP_ONE)
+++		st->turn--;
+++
+++	abs_turn = nvt_abs32(st->turn);
+++	if (abs_turn < 17) {
+++		weight_fp = nvt_fp_from_int((s32)(((u32)abs_turn * 153U >> 4) + 51U));
+++	} else {
+++		st->turn = st->turn > 0 ? 16 : -16;
+++		weight_fp = nvt_fp_from_int(204);
+++	}
+++
+++	pred_dist = nvt_abs64(in_x - pred_x) + nvt_abs64(in_y - pred_y);
+++	if (pred_dist > nvt_fp_from_int(pred_weight_dist)) {
+++		s64 dw = nvt_fp_from_int(255) -
+++			 div64_s64(((s64)pred_weight_dist * 255LL) << 24,
+++				   max(pred_dist >> 8, 1LL));
+++		if (dw > weight_fp)
+++			weight_fp = dw;
+++	}
+++
+++	/* w01 = weight / 255 in Q16.16 [0, FP_ONE] */
+++	w01 = clamp(div64_s64(weight_fp, 255), 0LL, NVT_FP_ONE);
+++	mixed_x = nvt_fp_mul(w01, in_x) + nvt_fp_mul(NVT_FP_ONE - w01, pred_x);
+++	mixed_y = nvt_fp_mul(w01, in_y) + nvt_fp_mul(NVT_FP_ONE - w01, pred_y);
+++
+++	mixed_dist = nvt_abs64(mixed_x - st->previous_x) +
+++		     nvt_abs64(mixed_y - st->previous_y);
+++	edge_fp = nvt_fp_from_int(edge);
+++	lim_x = st->previous_x;
+++	lim_y = st->previous_y;
+++	if (mixed_dist > edge_fp) {
+++		s64 lx_u = div64_s64((mixed_x - st->previous_x) << NVT_FP_SHIFT,
+++				     mixed_dist);
+++		s64 ly_u = div64_s64((mixed_y - st->previous_y) << NVT_FP_SHIFT,
+++				     mixed_dist);
+++
+++		lim_x = clamp(st->previous_x + nvt_fp_mul(lx_u, edge_fp),
+++			      0LL, w_fp);
+++		lim_y = clamp(st->previous_y + nvt_fp_mul(ly_u, edge_fp),
+++			      0LL, h_fp);
+++	}
+++
+++	target_blend = 0;
+++	if (base_distance != edge && edge_fp <= mixed_dist && trans_dist != 0) {
+++		s32 half_t = trans_dist < 0 ? (trans_dist + 1) >> 1 :
+++			     trans_dist >> 1;
+++		s64 mid = nvt_fp_from_int(half_t + edge);
+++
+++		if (mid <= prev_dist || mixed_dist <= mid)
+++			target_blend = div64_s64((mixed_dist - edge_fp) * 32,
+++						 trans_dist);
+++		else
+++			target_blend = nvt_fp_from_int((half_t << 5) /
+++						       trans_dist);
+++	}
+++	target_blend = clamp(target_blend, 0LL, nvt_fp_from_int(32));
+++
+++	blend = st->blend + nvt_fp_from_int(4);
+++	if (target_blend <= st->blend + nvt_fp_from_int(4)) {
+++		blend = target_blend;
+++		if (target_blend + nvt_fp_from_int(4) < st->blend)
+++			blend = st->blend > nvt_fp_from_int(4) ?
+++				st->blend - nvt_fp_from_int(4) : 0;
+++	}
+++	if (st->age < ramp_frames &&
+++	    nvt_abs64(in_x - st->anchor_x) + nvt_abs64(in_y - st->anchor_y) <
+++	    nvt_fp_from_int(ramp_distance)) {
+++		blend = div64_s64(blend * (ramp_frames + st->age),
+++				  ramp_frames * 2);
+++	}
+++	st->age = min(250, st->age + 1);
+++	st->blend = blend;
+++
+++	out_x = st->previous_x + (nvt_fp_mul(mixed_x - lim_x, blend) >> 5);
+++	out_y = st->previous_y + (nvt_fp_mul(mixed_y - lim_y, blend) >> 5);
+++	rx = nvt_fp_to_int_round(out_x);
+++	ry = nvt_fp_to_int_round(out_y);
+++
+++	st->older_x = st->previous_x;
+++	st->older_y = st->previous_y;
+++	st->previous_x = nvt_fp_from_int(rx);
+++	st->previous_y = nvt_fp_from_int(ry);
+++
+++	return (struct nvt_filter_coord){ rx, ry };
+++}
+++
+++struct nvt_filter_coord nvt_finger_filter_process(
+++	struct nvt_finger_filter *f, int slot, int status,
+++	struct nvt_filter_coord coord, struct nvt_filter_coord vel_src,
+++	u64 timestamp_ns, bool skip)
+++{
+++	struct nvt_filter_coord out;
+++	bool jitter_interp = false;
+++
+++	if (!f || slot < 0 || slot >= NVT_FILTER_SLOTS)
+++		return coord;
+++	if (status == 0) {
+++		nvt_finger_filter_reset_slot(f, slot);
+++		return (struct nvt_filter_coord){ 0, 0 };
+++	}
+++
+++	out = nvt_stage_jitter(&f->jitter[slot], status, coord, skip,
+++			       &jitter_interp);
+++	out = nvt_stage_axis_lock(&f->axis_lock[slot], status, out, vel_src,
+++				  skip, jitter_interp);
+++	out = nvt_stage_kalman(&f->kalman[slot], &f->velocity[slot], status,
+++			       out, vel_src, timestamp_ns, skip);
+++	out = nvt_stage_motion(&f->motion[slot], f->width, f->height, status,
+++			       out, skip);
+++
+++	out.x = clamp(out.x, 0, f->width - 1);
+++	out.y = clamp(out.y, 0, f->height - 1);
+++	return out;
+++}
++diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx-filter.h b/drivers/input/touchscreen/nt36532e/nt36xxx-filter.h
++new file mode 100644
++index 000000000..0a6c5fa9e
++--- /dev/null
+++++ b/drivers/input/touchscreen/nt36532e/nt36xxx-filter.h
++@@ -0,0 +1,125 @@
+++/* SPDX-License-Identifier: GPL-2.0-only AND Apache-2.0 */
+++/*
+++ * Five-stage adaptive finger filter ported to 64-bit Q16.16 fixed-point C
+++ * from yzddmr6/xiaomipad-8pro-mainline (xiaomi-sheng-thp nvt_finger_filter).
+++ */
+++#ifndef _NT36XXX_FILTER_H
+++#define _NT36XXX_FILTER_H
+++
+++#ifdef __KERNEL__
+++#include <linux/types.h>
+++#else
+++#include <stdbool.h>
+++#include <stdint.h>
+++typedef int32_t s32;
+++typedef int64_t s64;
+++typedef uint32_t u32;
+++typedef uint64_t u64;
+++#endif
+++
+++#define NVT_FILTER_SLOTS 10
+++
+++struct nvt_filter_coord {
+++	s32 x;
+++	s32 y;
+++};
+++
+++struct nvt_filter_jitter {
+++	bool initialized;
+++	bool locked;
+++	bool moving;
+++	s32 age;
+++	s32 lock_x;
+++	s32 lock_y;
+++	s32 center_x;
+++	s32 center_y;
+++	s32 frame_count;
+++	s32 move_count;
+++	struct nvt_filter_coord output;
+++};
+++
+++struct nvt_filter_kalman {
+++	bool initialized;
+++	/* Decoupled X (pos, vel) and Y (pos, vel) state in Q16.16 */
+++	s64 sx[2];
+++	s64 sy[2];
+++	/* 2x2 covariances [00, 01, 10, 11] in Q16.16 */
+++	s64 px[4];
+++	s64 py[4];
+++	s64 cov_scale;
+++	s64 residual_x;
+++	s64 residual_y;
+++	s64 process_noise;
+++	s64 previous_x;
+++	s64 previous_y;
+++};
+++
+++struct nvt_filter_velocity {
+++	bool initialized;
+++	struct nvt_filter_coord previous_source;
+++	u64 previous_time_us;
+++	s32 instantaneous[3];
+++	s32 average[3];
+++	s32 adaptive_x;
+++	s32 adaptive_y;
+++	s32 previous_adaptive_x;
+++	s32 previous_adaptive_y;
+++	s32 adaptive_hold;
+++};
+++
+++struct nvt_filter_motion {
+++	bool initialized;
+++	s32 age;
+++	s32 turn;
+++	s64 blend;     /* Q16.16, range [0, 32 << 16] */
+++	s64 anchor_x;  /* Q16.16 */
+++	s64 anchor_y;  /* Q16.16 */
+++	s64 previous_x;
+++	s64 previous_y;
+++	s64 older_x;
+++	s64 older_y;
+++};
+++
+++struct nvt_filter_axis_lock {
+++	bool initialized;
+++	struct nvt_filter_coord previous_source;
+++	s32 candidate_count_x;
+++	s32 candidate_count_y;
+++	s32 candidate_start_x;
+++	s32 candidate_start_y;
+++	bool locked_x;
+++	bool locked_y;
+++	bool releasing_x;
+++	bool releasing_y;
+++	s32 locked_x_value;
+++	s32 locked_y_value;
+++	s32 lock_count_x;
+++	s32 lock_count_y;
+++	s32 release_count_x;
+++	s32 release_count_y;
+++};
+++
+++struct nvt_finger_filter {
+++	s32 width;
+++	s32 height;
+++	struct nvt_filter_jitter jitter[NVT_FILTER_SLOTS];
+++	struct nvt_filter_kalman kalman[NVT_FILTER_SLOTS];
+++	struct nvt_filter_velocity velocity[NVT_FILTER_SLOTS];
+++	struct nvt_filter_motion motion[NVT_FILTER_SLOTS];
+++	struct nvt_filter_axis_lock axis_lock[NVT_FILTER_SLOTS];
+++};
+++
+++void nvt_finger_filter_init(struct nvt_finger_filter *f, s32 width, s32 height);
+++void nvt_finger_filter_reset(struct nvt_finger_filter *f);
+++void nvt_finger_filter_reset_slot(struct nvt_finger_filter *f, int slot);
+++
+++/*
+++ * status: 0 = up (reset), 1 = down (first frame), 2 = move.
+++ * Returns filtered coordinate clamped to [0, width-1] x [0, height-1].
+++ */
+++struct nvt_filter_coord nvt_finger_filter_process(
+++	struct nvt_finger_filter *f, int slot, int status,
+++	struct nvt_filter_coord coord, struct nvt_filter_coord vel_src,
+++	u64 timestamp_ns, bool skip);
+++
+++#endif /* _NT36XXX_FILTER_H */
++diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.c b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.c
++index 479efc516..2111d9c8e 100644
++--- a/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.c
+++++ b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.c
++@@ -1,35 +1,22 @@
++ // SPDX-License-Identifier: GPL-2.0-only AND MIT
++ /*
++- * Finger decoding is based on debian-piano initramfs/touch-view.
++- *
++- * MIT License
++- *
++- * Copyright (c) 2026 bluseliu50 and piano mainline contributors
++- *
++- * Permission is hereby granted, free of charge, to any person obtaining a copy
++- * of this software and associated documentation files (the "Software"), to deal
++- * in the Software without restriction, including without limitation the rights
++- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++- * copies of the Software, and to permit persons to whom the Software is
++- * furnished to do so, subject to the following conditions:
++- *
++- * The above copyright notice and this permission notice shall be included in all
++- * copies or substantial portions of the Software.
++- *
++- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++- * SOFTWARE.
+++ * Host-computed NT36532 finger contact decoder.
+++ * Based on debian-piano initramfs/touch-view and yzddmr6/xiaomipad-8pro-mainline
+++ * (xiaomi-sheng-thp nvt_touch_core):
+++ *  - Domain-frame flat noise ripple suppression (domainFrameHistoryFilter)
+++ *  - Continuous-tail whole-domain centroid with nearest-peak Voronoi splitting
+++ *  - Shape-based palm detection with latch & decay
+++ *  - Dynamic per-panel electrode calibration via firmware_request_nowarn()
+++ *  - Edge stretch mapping for full 32000x21360 sub-pixel reach
++  */
++-/* NT36532 host-computed finger contacts from mutual capacitance frames. */
++ #include "nt36xxx-matrix.h"
++ 
+++#include <linux/device.h>
++ #include <linux/errno.h>
+++#include <linux/firmware.h>
++ #include <linux/math.h>
++ #include <linux/math64.h>
+++#include <linux/minmax.h>
++ #include <linux/sort.h>
++ #include <linux/string.h>
++ #include <linux/unaligned.h>
++@@ -37,25 +24,48 @@
++ #define NVT_MATRIX_MAX_NODES 4096
++ #define NVT_MATRIX_PROBE_FRAMES 16
++ #define NVT_MATRIX_REF_FRAMES 32
++-#define NVT_MATRIX_THRESHOLD 200
+++#define NVT_MATRIX_DEFAULT_HOLD_THRESHOLD 180
+++#define NVT_MATRIX_MIN_THRESHOLD 40
+++#define NVT_MATRIX_PEAK_NOISE_TRIGGER 320
+++#define NVT_MATRIX_COORD_REDUCE 25
+++#define NVT_MATRIX_DOMAIN_MAX_RAD_SQ 36
++ #define NVT_MATRIX_PALM_CELLS 70
+++#define NVT_MATRIX_PALM_RETAIN_FRAMES 50
+++#define NVT_MATRIX_BASE_REFRESH_DELAY 8
++ #define NVT_MATRIX_PANEL_WIDTH 239
++ #define NVT_MATRIX_PANEL_HEIGHT 163
++ #define NVT_MATRIX_COORD_SCALE 16
+++#define NVT_MATRIX_SUPER_RES 10
+++#define NVT_MATRIX_DEFAULT_EDGE_BASE 2700
+++#define NVT_MATRIX_DEFAULT_EDGE_GAIN 4350
+++#define NVT_MATRIX_DEFAULT_EDGE_SIZE 600
+++/* Minimum squared grid distance between two distinct finger peaks */
+++#define NVT_MATRIX_PEAK_MIN_DIST_SQ 5
++ 
++ struct nvt_matrix_area {
++ 	struct nvt_matrix_point point;
++ 	bool reported;
++ };
++ 
+++struct nvt_matrix_peak_cand {
+++	u16 row, col;
+++	s32 value;
+++	u8 label;
+++};
+++
++ struct nvt_matrix {
++ 	unsigned int capacity;
++ 	unsigned int rows, cols, nodes;
++ 	unsigned int probe_count, ref_count;
+++	unsigned int base_refresh_count;
++ 	int type;
++ 	bool have_reference;
+++	bool palm_latched;
+++	int palm_retain_count;
+++	struct nvt_matrix_calibration cal;
++ 	u8 probe_types[256];
++ 	s32 *delta;
+++	s32 *coord_delta;
++ 	s16 *reference, *samples;
++ 	u16 *queue;
++ 	u8 *labels;
++@@ -71,7 +81,7 @@ size_t nvt_matrix_size(unsigned int capacity)
++ 		return 0;
++ 
++ 	return sizeof(struct nvt_matrix) + capacity *
++-		(sizeof(s32) + (NVT_MATRIX_REF_FRAMES + 1) * sizeof(s16) +
+++		(2 * sizeof(s32) + (NVT_MATRIX_REF_FRAMES + 1) * sizeof(s16) +
++ 		 sizeof(u16) + sizeof(u8));
++ }
++ 
++@@ -85,8 +95,11 @@ void nvt_matrix_reset(struct nvt_matrix *matrix)
++ 	matrix->nodes = 0;
++ 	matrix->probe_count = 0;
++ 	matrix->ref_count = 0;
+++	matrix->base_refresh_count = 0;
++ 	matrix->type = -1;
++ 	matrix->have_reference = false;
+++	matrix->palm_latched = false;
+++	matrix->palm_retain_count = 0;
++ 	memset(matrix->probe_types, 0, sizeof(matrix->probe_types));
++ }
++ 
++@@ -99,42 +112,176 @@ struct nvt_matrix *nvt_matrix_init(void *memory, unsigned int capacity)
++ 
++ 	memset(matrix, 0, sizeof(*matrix));
++ 	matrix->capacity = capacity;
+++	matrix->cal.edge_base = NVT_MATRIX_DEFAULT_EDGE_BASE;
+++	matrix->cal.edge_gain = NVT_MATRIX_DEFAULT_EDGE_GAIN;
+++	matrix->cal.edge_size = NVT_MATRIX_DEFAULT_EDGE_SIZE;
++ 	matrix->delta = (s32 *)(matrix + 1);
++-	matrix->reference = (s16 *)(matrix->delta + capacity);
+++	matrix->coord_delta = matrix->delta + capacity;
+++	matrix->reference = (s16 *)(matrix->coord_delta + capacity);
++ 	matrix->samples = matrix->reference + capacity;
++ 	matrix->queue = (u16 *)(matrix->samples +
++-			       NVT_MATRIX_REF_FRAMES * capacity);
+++				NVT_MATRIX_REF_FRAMES * capacity);
++ 	matrix->labels = (u8 *)(matrix->queue + capacity);
++ 	nvt_matrix_reset(matrix);
++ 	return matrix;
++ }
++ 
++-static int nvt_matrix_checksum(const u8 *payload, size_t bytes,
++-			       size_t *covered)
+++static bool nvt_parse_u16_csv(const char *s, u16 *dst, unsigned int count,
+++			      u32 max_val)
++ {
++-	u16 checksum, inverse;
++-	s32 dwords;
++-	u32 sum = 0;
++-	size_t i;
+++	unsigned int i;
+++
+++	for (i = 0; i < count; i++) {
+++		u32 val = 0;
+++		bool any = false;
+++
+++		while (*s == ' ' || *s == '\t')
+++			s++;
+++		while (*s >= '0' && *s <= '9') {
+++			val = val * 10 + (u32)(*s - '0');
+++			if (val > max_val)
+++				return false;
+++			any = true;
+++			s++;
+++		}
+++		if (!any)
+++			return false;
+++		if (i > 0 && val <= dst[i - 1])
+++			return false;
+++		dst[i] = (u16)val;
+++		while (*s == ' ' || *s == '\t')
+++			s++;
+++		if (i + 1 < count) {
+++			if (*s != ',')
+++				return false;
+++			s++;
+++		}
+++	}
+++	return true;
+++}
+++
+++static bool nvt_parse_s32_val(const char *s, s32 *out)
+++{
+++	s32 val = 0;
+++	bool any = false;
+++
+++	while (*s == ' ' || *s == '\t')
+++		s++;
+++	while (*s >= '0' && *s <= '9') {
+++		if (val > 100000000)
+++			return false;
+++		val = val * 10 + (*s - '0');
+++		any = true;
+++		s++;
+++	}
+++	if (!any)
+++		return false;
+++	*out = val;
+++	return true;
+++}
+++
+++void nvt_matrix_load_calibration(struct nvt_matrix *matrix, struct device *dev,
+++				 int lcd_id)
+++{
+++	const struct firmware *fw = NULL;
+++	const char *name;
+++	char *buf, *p, *line;
+++	struct nvt_matrix_calibration cal;
+++	bool got_rows = false, got_cols = false;
+++	int ret;
+++
+++	if (!matrix || !dev)
+++		return;
+++	memset(&cal, 0, sizeof(cal));
+++	cal.edge_base = NVT_MATRIX_DEFAULT_EDGE_BASE;
+++	cal.edge_gain = NVT_MATRIX_DEFAULT_EDGE_GAIN;
+++	cal.edge_size = NVT_MATRIX_DEFAULT_EDGE_SIZE;
+++
+++	name = lcd_id == 0 ? "novatek/piano-csot-touch.cfg" :
+++			     "novatek/piano-boe-touch.cfg";
+++	ret = firmware_request_nowarn(&fw, name, dev);
+++	if (ret || !fw || !fw->size || fw->size > 8192) {
+++		dev_info(dev, "touch calibration %s unavailable (%d), using uniform grid\n",
+++			 name, ret);
+++		if (fw)
+++			release_firmware(fw);
+++		return;
+++	}
+++
+++	buf = kmemdup_nul(fw->data, fw->size, GFP_KERNEL);
+++	release_firmware(fw);
+++	if (!buf)
+++		return;
+++
+++	p = buf;
+++	while ((line = strsep(&p, "\n")) != NULL) {
+++		char *eq;
+++
+++		if (!*line || *line == '#')
+++			continue;
+++		eq = strchr(line, '=');
+++		if (!eq)
+++			continue;
+++		*eq++ = '\0';
+++		if (!strcmp(line, "row_map"))
+++			got_rows = nvt_parse_u16_csv(eq, cal.row_map,
+++						     NVT_MATRIX_CAL_ROWS,
+++						     NVT_MATRIX_SCREEN_HEIGHT /
+++						     NVT_MATRIX_SUPER_RES);
+++		else if (!strcmp(line, "column_map"))
+++			got_cols = nvt_parse_u16_csv(eq, cal.col_map,
+++						     NVT_MATRIX_CAL_COLS,
+++						     NVT_MATRIX_SCREEN_WIDTH /
+++						     NVT_MATRIX_SUPER_RES);
+++		else if (!strcmp(line, "edge_base"))
+++			nvt_parse_s32_val(eq, &cal.edge_base);
+++		else if (!strcmp(line, "edge_gain"))
+++			nvt_parse_s32_val(eq, &cal.edge_gain);
+++		else if (!strcmp(line, "edge_size"))
+++			nvt_parse_s32_val(eq, &cal.edge_size);
+++	}
+++	kfree(buf);
+++
+++	if (got_rows && got_cols && cal.edge_base > 0 && cal.edge_size > 0 &&
+++	    cal.edge_size * 2 < NVT_MATRIX_SCREEN_HEIGHT) {
+++		cal.loaded = true;
+++		matrix->cal = cal;
+++		dev_info(dev, "loaded touch calibration %s (edge %d/%d/%d)\n",
+++			 name, cal.edge_base, cal.edge_gain, cal.edge_size);
+++	} else {
+++		dev_warn(dev, "invalid touch calibration %s, using uniform grid\n",
+++			 name);
+++	}
+++}
+++
+++bool nvt_matrix_has_calibration(const struct nvt_matrix *matrix)
+++{
+++	return matrix && matrix->cal.loaded;
+++}
+++
+++static int nvt_matrix_checksum(const u8 *payload, size_t bytes, size_t *covered)
+++{
+++	size_t end, i;
+++	u32 words, sum = 0;
+++	u16 checksum;
++ 
++ 	if (bytes < 64)
++ 		return -EMSGSIZE;
++-
++ 	checksum = get_unaligned_le16(payload + 4);
++-	inverse = get_unaligned_le16(payload + 12);
++-	dwords = (s32)get_unaligned_le32(payload + 8);
++-	if (inverse != (u16)~checksum ||
++-	    get_unaligned_le32(payload + 16) != (u32)~dwords || dwords <= 0)
+++	words = get_unaligned_le32(payload + 8);
+++	if (get_unaligned_le16(payload + 12) != (u16)~checksum ||
+++	    get_unaligned_le32(payload + 16) != ~words ||
+++	    !words || words > (bytes - 20) / 4)
++ 		return -EBADMSG;
++-	if ((size_t)dwords > (bytes - 20) / 4)
++-		return -EMSGSIZE;
++-
++-	*covered = 20 + (size_t)dwords * 4;
++-	if (*covered < 64)
++-		return -EMSGSIZE;
++-	for (i = 20; i < *covered; i += 2)
+++	end = 20 + (size_t)words * 4;
+++	if (end < 64 || end > bytes)
+++		return -EBADMSG;
+++	for (i = 20; i < end; i += 2)
++ 		sum += get_unaligned_le16(payload + i);
++-	return (u16)(0 - sum) == checksum ? 0 : -EBADMSG;
+++	if ((u16)(0U - sum) != checksum)
+++		return -EBADMSG;
+++	*covered = end;
+++	return 0;
++ }
++ 
++ static int nvt_matrix_compare(const void *left, const void *right)
++@@ -144,9 +291,6 @@ static int nvt_matrix_compare(const void *left, const void *right)
++ 	return (a > b) - (a < b);
++ }
++ 
++-/* Equal values finish together. Limit partition work before using the
++- * kernel's bounded sort, so unusual sensor data cannot force quadratic work.
++- */
++ static s32 nvt_matrix_median(s32 *line, unsigned int count)
++ {
++ 	int first = 0, last = count - 1, middle = count / 2;
++@@ -196,13 +340,10 @@ static s32 nvt_matrix_median(s32 *line, unsigned int count)
++ 
++ static void nvt_matrix_geometry(struct nvt_matrix *matrix)
++ {
++-	unsigned int width = NVT_MATRIX_PANEL_WIDTH * NVT_MATRIX_RESOLUTION;
++-	unsigned int height = NVT_MATRIX_PANEL_HEIGHT * NVT_MATRIX_RESOLUTION;
+++	unsigned int width = NVT_MATRIX_PANEL_WIDTH * NVT_MATRIX_SHAPE_RES;
+++	unsigned int height = NVT_MATRIX_PANEL_HEIGHT * NVT_MATRIX_SHAPE_RES;
++ 	unsigned int i;
++ 
++-	/* Physical centres use 1/16 input unit; their second moments use Q8.
++-	 * Precomputing centres keeps division out of the flood-fill loop.
++-	 */
++ 	for (i = 0; i < matrix->cols; i++)
++ 		matrix->physical_x[i] = ((2 * i + 1) * width *
++ 			NVT_MATRIX_COORD_SCALE + matrix->cols) / (2 * matrix->cols);
++@@ -258,21 +399,99 @@ static s32 nvt_matrix_filter(struct nvt_matrix *matrix)
++ 	return maximum;
++ }
++ 
++-static void nvt_matrix_position(const struct nvt_matrix *matrix,
++-				u64 weight, u64 x2, u64 y2,
++-				struct nvt_matrix_point *point)
+++/*
+++ * Port of domainFrameHistoryFilter() from yzddmr6/xiaomi-sheng-thp:
+++ * Suppresses flat low-amplitude noise puddles (e.g. charger/AC coupling)
+++ * before computing continuous-tail centroids while preserving steep finger skirts.
+++ */
+++static void nvt_matrix_suppress_flat_noise(struct nvt_matrix *matrix, s32 maximum)
+++{
+++	static const s8 dr[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+++	static const s8 dc[8] = { 0, -1, -1, -1, 0, 1, 1, 1 };
+++	unsigned int row, col;
+++
+++	memcpy(matrix->coord_delta, matrix->delta, matrix->nodes * sizeof(s32));
+++	if (maximum < NVT_MATRIX_PEAK_NOISE_TRIGGER)
+++		return;
+++
+++	for (row = 1; row + 1 < matrix->rows; row++) {
+++		for (col = 1; col + 1 < matrix->cols; col++) {
+++			unsigned int idx = row * matrix->cols + col;
+++			s32 cur = matrix->delta[idx];
+++			int similar_low = 0, large_gap = 0, k;
+++
+++			if (cur <= NVT_MATRIX_COORD_REDUCE || cur >= 160)
+++				continue;
+++			for (k = 0; k < 8; k++) {
+++				s32 nb = matrix->delta[(row + dr[k]) * matrix->cols +
+++						       (col + dc[k])];
+++				s32 diff;
+++
+++				if (nb < 1)
+++					continue;
+++				diff = cur > nb ? cur - nb : nb - cur;
+++				if (diff < 38 && nb < 160)
+++					similar_low++;
+++				if (diff > 220)
+++					large_gap++;
+++			}
+++			if (similar_low > 2 || (similar_low > 1 && large_gap == 0))
+++				matrix->coord_delta[idx] = 0;
+++		}
+++	}
+++}
+++
+++static s32 nvt_map_edge_axis(const struct nvt_matrix_calibration *cal,
+++			     s32 value, s32 maximum, bool low_edge_bias)
+++{
+++	s64 mapped;
+++	s32 edge_start = maximum - cal->edge_size;
+++
+++	if (value < cal->edge_size) {
+++		mapped = div64_s64((s64)cal->edge_gain * (cal->edge_size - value),
+++				   cal->edge_base);
+++		if (mapped > cal->edge_size - 1)
+++			mapped = cal->edge_size - 1;
+++		return cal->edge_size - (s32)mapped - (low_edge_bias ? 1 : 0);
+++	}
+++	if (value > edge_start) {
+++		mapped = div64_s64((s64)cal->edge_gain * (value - edge_start),
+++				   cal->edge_base);
+++		if (mapped > cal->edge_size - 1)
+++			mapped = cal->edge_size - 1;
+++		return edge_start + (s32)mapped;
+++	}
+++	return value;
+++}
+++
+++static void nvt_matrix_position_uniform(const struct nvt_matrix *matrix,
+++					u64 weight, u64 x2, u64 y2,
+++					bool apply_edge,
+++					struct nvt_matrix_point *point)
++ {
++ 	u64 width = 2 * matrix->cols * weight;
++ 	u64 height = 2 * matrix->rows * weight;
+++	s32 raw_x, raw_y;
++ 
++-	point->x = div64_u64(x2 * NVT_MATRIX_SCREEN_WIDTH, width);
++-	point->y = div64_u64((height - y2) * NVT_MATRIX_SCREEN_HEIGHT, height);
+++	if (!weight)
+++		return;
+++	raw_x = (s32)div64_u64(x2 * NVT_MATRIX_SCREEN_WIDTH, width);
+++	raw_y = (s32)div64_u64(y2 * NVT_MATRIX_SCREEN_HEIGHT, height);
+++	if (apply_edge) {
+++		raw_x = nvt_map_edge_axis(&matrix->cal, raw_x,
+++					  NVT_MATRIX_SCREEN_WIDTH, false);
+++		raw_y = nvt_map_edge_axis(&matrix->cal, raw_y,
+++					  NVT_MATRIX_SCREEN_HEIGHT, true);
+++	}
+++	point->x = clamp(raw_x, 0, NVT_MATRIX_SCREEN_WIDTH - 1);
+++	point->y = clamp(NVT_MATRIX_SCREEN_HEIGHT - 1 - raw_y, 0,
+++			 NVT_MATRIX_SCREEN_HEIGHT - 1);
++ }
++ 
++ static void nvt_matrix_queue(struct nvt_matrix *matrix, unsigned int node,
++-			     u8 label, unsigned int *tail)
+++			     u8 label, s32 threshold, unsigned int *tail)
++ {
++-	if (matrix->labels[node] || matrix->delta[node] < NVT_MATRIX_THRESHOLD)
+++	if (matrix->labels[node] || matrix->delta[node] < threshold)
++ 		return;
++ 
++ 	matrix->labels[node] = label;
++@@ -281,7 +500,6 @@ static void nvt_matrix_queue(struct nvt_matrix *matrix, unsigned int node,
++ 
++ static u16 nvt_matrix_axis(u64 variance)
++ {
++-	/* sqrt(Q8) is Q4; four standard deviations rounded to input units. */
++ 	u32 axis = (int_sqrt64(variance) + 2) / 4;
++ 
++ 	if (axis > NVT_MATRIX_SHAPE_MAX)
++@@ -290,22 +508,43 @@ static u16 nvt_matrix_axis(u64 variance)
++ }
++ 
++ static void nvt_matrix_measure(struct nvt_matrix *matrix, unsigned int start,
++-			       u8 label)
+++			       u8 label, s32 threshold,
+++			       const struct nvt_matrix_opts *opts)
++ {
++ 	struct nvt_matrix_area *area = &matrix->areas[label - 1];
+++	bool use_cal = opts->use_calibration && matrix->cal.loaded &&
+++		       matrix->rows == NVT_MATRIX_CAL_ROWS &&
+++		       matrix->cols == NVT_MATRIX_CAL_COLS;
++ 	s64 sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
++ 	s64 vx, vy, covariance, trace;
++-	u64 weight = 0, x2 = 0, y2 = 0, count_squared, discriminant, root;
+++	u64 weight = 0, x2 = 0, y2 = 0, cal_x = 0, cal_y = 0;
+++	u64 count_squared, discriminant, root;
+++	s32 max_delta = 0;
++ 	unsigned int head = 0, tail = 0;
+++	unsigned int min_row = matrix->rows, max_row = 0;
+++	unsigned int min_col = matrix->cols, max_col = 0;
+++	unsigned int row_span, col_span, rect_area, fill_pct;
+++	bool palm_shape;
++ 
++ 	memset(area, 0, sizeof(*area));
++-	nvt_matrix_queue(matrix, start, label, &tail);
+++	nvt_matrix_queue(matrix, start, label, threshold, &tail);
++ 	while (head < tail) {
++ 		unsigned int node = matrix->queue[head++];
++ 		unsigned int row = node / matrix->cols, col = node % matrix->cols;
++ 		s32 x = matrix->physical_x[col], y = matrix->physical_y[row];
++-		u64 value = matrix->delta[node];
+++		s32 d = matrix->delta[node];
+++		u64 value = (u64)d;
++ 
+++		if (row < min_row)
+++			min_row = row;
+++		if (row > max_row)
+++			max_row = row;
+++		if (col < min_col)
+++			min_col = col;
+++		if (col > max_col)
+++			max_col = col;
+++		if (d > max_delta)
+++			max_delta = d;
++ 		sx += x;
++ 		sy += y;
++ 		sxx += (s64)x * x;
++@@ -314,14 +553,22 @@ static void nvt_matrix_measure(struct nvt_matrix *matrix, unsigned int start,
++ 		weight += value;
++ 		x2 += value * (2 * col + 1);
++ 		y2 += value * (2 * row + 1);
+++		if (use_cal) {
+++			cal_x += value * matrix->cal.col_map[col] * NVT_MATRIX_SUPER_RES;
+++			cal_y += value * matrix->cal.row_map[row] * NVT_MATRIX_SUPER_RES;
+++		}
++ 		if (row)
++-			nvt_matrix_queue(matrix, node - matrix->cols, label, &tail);
+++			nvt_matrix_queue(matrix, node - matrix->cols, label,
+++					 threshold, &tail);
++ 		if (row + 1 < matrix->rows)
++-			nvt_matrix_queue(matrix, node + matrix->cols, label, &tail);
+++			nvt_matrix_queue(matrix, node + matrix->cols, label,
+++					 threshold, &tail);
++ 		if (col)
++-			nvt_matrix_queue(matrix, node - 1, label, &tail);
+++			nvt_matrix_queue(matrix, node - 1, label,
+++					 threshold, &tail);
++ 		if (col + 1 < matrix->cols)
++-			nvt_matrix_queue(matrix, node + 1, label, &tail);
+++			nvt_matrix_queue(matrix, node + 1, label,
+++					 threshold, &tail);
++ 	}
++ 
++ 	count_squared = (u64)tail * tail;
++@@ -336,8 +583,32 @@ static void nvt_matrix_measure(struct nvt_matrix *matrix, unsigned int start,
++ 	area->point.major = nvt_matrix_axis((trace + root) / 2);
++ 	area->point.minor = root < (u64)trace ?
++ 		nvt_matrix_axis((trace - root) / 2) : 0;
++-	area->point.palm = tail >= NVT_MATRIX_PALM_CELLS;
++-	nvt_matrix_position(matrix, weight, x2, y2, &area->point);
+++
+++	row_span = max_row - min_row;
+++	col_span = max_col - min_col;
+++	rect_area = (row_span + 1) * (col_span + 1);
+++	fill_pct = rect_area ? (tail * 100 / rect_area) : 0;
+++	palm_shape = (tail >= NVT_MATRIX_PALM_CELLS) ||
+++		     (row_span >= 7 && col_span >= 7 && tail >= 52) ||
+++		     (row_span >= 8 && col_span >= 8 && fill_pct >= 62 && tail >= 48);
+++	area->point.palm = palm_shape;
+++	area->point.peak = max_delta;
+++
+++	if (use_cal && weight) {
+++		s32 raw_x = (s32)div64_u64(cal_x + weight / 2, weight);
+++		s32 raw_y = (s32)div64_u64(cal_y + weight / 2, weight);
+++
+++		raw_x = nvt_map_edge_axis(&matrix->cal, raw_x,
+++					  NVT_MATRIX_SCREEN_WIDTH, false);
+++		raw_y = nvt_map_edge_axis(&matrix->cal, raw_y,
+++					  NVT_MATRIX_SCREEN_HEIGHT, true);
+++		area->point.x = clamp(raw_x, 0, NVT_MATRIX_SCREEN_WIDTH - 1);
+++		area->point.y = clamp(NVT_MATRIX_SCREEN_HEIGHT - 1 - raw_y, 0,
+++				      NVT_MATRIX_SCREEN_HEIGHT - 1);
+++	} else {
+++		nvt_matrix_position_uniform(matrix, weight, x2, y2,
+++					    opts->use_calibration, &area->point);
+++	}
++ }
++ 
++ static bool nvt_matrix_peak(const struct nvt_matrix *matrix, int row, int col)
++@@ -362,79 +633,276 @@ static bool nvt_matrix_peak(const struct nvt_matrix *matrix, int row, int col)
++ 	return true;
++ }
++ 
++-static void nvt_matrix_centroid(const struct nvt_matrix *matrix, int row,
++-				int col, struct nvt_matrix_point *point)
+++static void nvt_matrix_domain_centroids(
+++	struct nvt_matrix *matrix,
+++	const struct nvt_matrix_peak_cand *peaks,
+++	unsigned int npeaks,
+++	const struct nvt_matrix_opts *opts,
+++	struct nvt_matrix_point *points,
+++	const u8 *peak_to_out)
++ {
++-	u64 weight = 0, x2 = 0, y2 = 0;
++-	int dr, dc;
+++	bool use_cal = opts->use_calibration && matrix->cal.loaded &&
+++		       matrix->rows == NVT_MATRIX_CAL_ROWS &&
+++		       matrix->cols == NVT_MATRIX_CAL_COLS;
+++	u64 weight[NVT_MATRIX_MAX_POINTS] = { 0 };
+++	u64 x2[NVT_MATRIX_MAX_POINTS] = { 0 };
+++	u64 y2[NVT_MATRIX_MAX_POINTS] = { 0 };
+++	u64 cal_x[NVT_MATRIX_MAX_POINTS] = { 0 };
+++	u64 cal_y[NVT_MATRIX_MAX_POINTS] = { 0 };
+++	unsigned int head = 0, tail = 0, i, k;
++ 
++-	for (dr = -1; dr <= 1; dr++) {
++-		for (dc = -1; dc <= 1; dc++) {
++-			int rr = row + dr, cc = col + dc;
++-			s32 value;
+++	if (!npeaks)
+++		return;
++ 
++-			if (rr < 0 || cc < 0 || rr >= (int)matrix->rows ||
++-			    cc >= (int)matrix->cols)
++-				continue;
++-			value = matrix->delta[rr * matrix->cols + cc];
++-			if (value <= 0)
++-				continue;
++-			weight += value;
++-			x2 += (u64)value * (2 * cc + 1);
++-			y2 += (u64)value * (2 * rr + 1);
+++	memset(matrix->labels, 0, matrix->nodes);
+++	for (k = 0; k < npeaks; k++) {
+++		unsigned int node = peaks[k].row * matrix->cols + peaks[k].col;
+++
+++		if (!matrix->labels[node]) {
+++			matrix->labels[node] = 1;
+++			matrix->queue[tail++] = node;
+++		}
+++	}
+++
+++	while (head < tail) {
+++		unsigned int node = matrix->queue[head++];
+++		int row = (int)(node / matrix->cols);
+++		int col = (int)(node % matrix->cols);
+++		s32 w = matrix->coord_delta[node] - NVT_MATRIX_COORD_REDUCE;
+++		int best_k = -1;
+++		int best_d2 = NVT_MATRIX_DOMAIN_MAX_RAD_SQ + 1;
+++
+++		if (w <= 0)
+++			continue;
+++
+++		for (k = 0; k < npeaks; k++) {
+++			int dr = row - (int)peaks[k].row;
+++			int dc = col - (int)peaks[k].col;
+++			int d2 = dr * dr + dc * dc;
+++
+++			if (d2 < best_d2) {
+++				best_d2 = d2;
+++				best_k = (int)k;
+++			}
+++		}
+++		if (best_k < 0)
+++			continue;
+++
+++		weight[best_k] += (u64)w;
+++		x2[best_k] += (u64)w * (2 * col + 1);
+++		y2[best_k] += (u64)w * (2 * row + 1);
+++		if (use_cal) {
+++			cal_x[best_k] += (u64)w * matrix->cal.col_map[col] *
+++					 NVT_MATRIX_SUPER_RES;
+++			cal_y[best_k] += (u64)w * matrix->cal.row_map[row] *
+++					 NVT_MATRIX_SUPER_RES;
+++		}
+++
+++		if (row > 0) {
+++			unsigned int nb = node - matrix->cols;
+++
+++			if (!matrix->labels[nb] &&
+++			    matrix->coord_delta[nb] > NVT_MATRIX_COORD_REDUCE) {
+++				matrix->labels[nb] = 1;
+++				matrix->queue[tail++] = nb;
+++			}
+++		}
+++		if (row + 1 < (int)matrix->rows) {
+++			unsigned int nb = node + matrix->cols;
+++
+++			if (!matrix->labels[nb] &&
+++			    matrix->coord_delta[nb] > NVT_MATRIX_COORD_REDUCE) {
+++				matrix->labels[nb] = 1;
+++				matrix->queue[tail++] = nb;
+++			}
+++		}
+++		if (col > 0) {
+++			unsigned int nb = node - 1;
+++
+++			if (!matrix->labels[nb] &&
+++			    matrix->coord_delta[nb] > NVT_MATRIX_COORD_REDUCE) {
+++				matrix->labels[nb] = 1;
+++				matrix->queue[tail++] = nb;
+++			}
+++		}
+++		if (col + 1 < (int)matrix->cols) {
+++			unsigned int nb = node + 1;
+++
+++			if (!matrix->labels[nb] &&
+++			    matrix->coord_delta[nb] > NVT_MATRIX_COORD_REDUCE) {
+++				matrix->labels[nb] = 1;
+++				matrix->queue[tail++] = nb;
+++			}
+++		}
+++	}
+++
+++	for (i = 0; i < npeaks; i++) {
+++		struct nvt_matrix_point *pt = &points[peak_to_out[i]];
+++
+++		if (!weight[i])
+++			continue;
+++		if (use_cal) {
+++			s32 raw_x = (s32)div64_u64(cal_x[i] + weight[i] / 2,
+++						   weight[i]);
+++			s32 raw_y = (s32)div64_u64(cal_y[i] + weight[i] / 2,
+++						   weight[i]);
+++
+++			raw_x = nvt_map_edge_axis(&matrix->cal, raw_x,
+++						  NVT_MATRIX_SCREEN_WIDTH,
+++						  false);
+++			raw_y = nvt_map_edge_axis(&matrix->cal, raw_y,
+++						  NVT_MATRIX_SCREEN_HEIGHT,
+++						  true);
+++			pt->x = clamp(raw_x, 0, NVT_MATRIX_SCREEN_WIDTH - 1);
+++			pt->y = clamp(NVT_MATRIX_SCREEN_HEIGHT - 1 - raw_y, 0,
+++				      NVT_MATRIX_SCREEN_HEIGHT - 1);
+++		} else {
+++			nvt_matrix_position_uniform(matrix, weight[i],
+++						    x2[i], y2[i],
+++						    opts->use_calibration, pt);
++ 		}
++ 	}
++-	nvt_matrix_position(matrix, weight, x2, y2, point);
++ }
++ 
++-static void nvt_matrix_points(struct nvt_matrix *matrix,
+++static void nvt_matrix_points(struct nvt_matrix *matrix, s32 threshold,
+++			      s32 maximum, const struct nvt_matrix_opts *opts,
++ 			      struct nvt_matrix_frame *out)
++ {
++-	unsigned int row, col, used = 0;
+++	struct nvt_matrix_peak_cand cands[NVT_MATRIX_MAX_POINTS * 2];
+++	struct nvt_matrix_peak_cand finger_peaks[NVT_MATRIX_MAX_POINTS];
+++	u8 peak_to_out[NVT_MATRIX_MAX_POINTS];
+++	unsigned int ncands = 0, nfinger = 0, used = 0;
+++	unsigned int row, col, i, j;
+++	bool saw_palm = false;
++ 
++ 	memset(matrix->labels, 0, matrix->nodes);
++ 	for (row = 0; row < matrix->rows; row++) {
++ 		for (col = 0; col < matrix->cols; col++) {
++ 			unsigned int node = row * matrix->cols + col;
++-			struct nvt_matrix_area *area;
+++			s32 val = matrix->delta[node];
++ 			u8 label;
++ 
++-			if (matrix->delta[node] < NVT_MATRIX_THRESHOLD ||
++-			    !nvt_matrix_peak(matrix, row, col))
+++			if (val < threshold || !nvt_matrix_peak(matrix, row, col))
++ 				continue;
++ 			label = matrix->labels[node];
++ 			if (!label) {
++ 				if (used == NVT_MATRIX_MAX_POINTS)
++ 					continue;
++ 				label = ++used;
++-				nvt_matrix_measure(matrix, node, label);
+++				nvt_matrix_measure(matrix, node, label,
+++						   threshold, opts);
+++			}
+++			if (matrix->areas[label - 1].point.palm)
+++				saw_palm = true;
+++			if (ncands < ARRAY_SIZE(cands)) {
+++				cands[ncands].row = row;
+++				cands[ncands].col = col;
+++				cands[ncands].value = val;
+++				cands[ncands].label = label;
+++				ncands++;
++ 			}
++-			area = &matrix->areas[label - 1];
++-			if (area->point.palm && area->reported)
++-				continue;
++-			out->points[out->count] = area->point;
++-			if (area->point.palm)
++-				area->reported = true;
++-			else
++-				nvt_matrix_centroid(matrix, row, col,
++-						    &out->points[out->count]);
++-			if (++out->count == NVT_MATRIX_MAX_POINTS)
++-				return;
++ 		}
++ 	}
+++
+++	if (saw_palm) {
+++		matrix->palm_latched = true;
+++		matrix->palm_retain_count = NVT_MATRIX_PALM_RETAIN_FRAMES;
+++	}
+++	if (matrix->palm_latched) {
+++		if (!saw_palm && !ncands) {
+++			if (matrix->palm_retain_count <= 1) {
+++				matrix->palm_latched = false;
+++				matrix->palm_retain_count = 0;
+++			} else {
+++				matrix->palm_retain_count--;
+++				if (matrix->palm_retain_count >= 7 && maximum <= 199)
+++					matrix->palm_retain_count >>= 1;
+++			}
+++		} else if (!saw_palm && maximum <= threshold) {
+++			if (matrix->palm_retain_count > 0)
+++				matrix->palm_retain_count--;
+++			if (matrix->palm_retain_count <= 0)
+++				matrix->palm_latched = false;
+++		}
+++		if (matrix->palm_latched) {
+++			out->palm_latched = true;
+++			return;
+++		}
+++	}
+++
+++	for (i = 0; i < ncands; i++) {
+++		for (j = i + 1; j < ncands; j++) {
+++			if (cands[j].value > cands[i].value) {
+++				struct nvt_matrix_peak_cand tmp = cands[i];
+++
+++				cands[i] = cands[j];
+++				cands[j] = tmp;
+++			}
+++		}
+++	}
+++
+++	for (i = 0; i < ncands; i++) {
+++		struct nvt_matrix_area *area = &matrix->areas[cands[i].label - 1];
+++		bool duplicate = false;
+++
+++		if (area->point.palm && area->reported)
+++			continue;
+++		if (!area->point.palm) {
+++			for (j = 0; j < nfinger; j++) {
+++				int dr = (int)cands[i].row - (int)finger_peaks[j].row;
+++				int dc = (int)cands[i].col - (int)finger_peaks[j].col;
+++
+++				if (dr * dr + dc * dc < NVT_MATRIX_PEAK_MIN_DIST_SQ) {
+++					duplicate = true;
+++					break;
+++				}
+++			}
+++		}
+++		if (duplicate)
+++			continue;
+++
+++		out->points[out->count] = area->point;
+++		out->points[out->count].peak = cands[i].value;
+++		if (area->point.palm) {
+++			area->reported = true;
+++		} else {
+++			finger_peaks[nfinger] = cands[i];
+++			peak_to_out[nfinger] = (u8)out->count;
+++			nfinger++;
+++		}
+++		if (++out->count == NVT_MATRIX_MAX_POINTS)
+++			break;
+++	}
+++
+++	if (nfinger) {
+++		nvt_matrix_suppress_flat_noise(matrix, maximum);
+++		nvt_matrix_domain_centroids(matrix, finger_peaks, nfinger, opts,
+++					    out->points, peak_to_out);
+++	}
++ }
++ 
++ int nvt_matrix_process(struct nvt_matrix *matrix, const u8 *payload,
++-		       size_t bytes, struct nvt_matrix_frame *out)
+++		       size_t bytes, const struct nvt_matrix_opts *opts,
+++		       struct nvt_matrix_frame *out)
++ {
+++	struct nvt_matrix_opts defaults = {
+++		.hold_threshold = NVT_MATRIX_DEFAULT_HOLD_THRESHOLD,
+++		.use_calibration = true,
+++		.active_touch = false,
+++	};
++ 	unsigned int rows, cols, nodes, type, i;
++ 	size_t covered;
++-	s32 minimum, maximum;
+++	s32 minimum, maximum, threshold;
++ 	int ret;
++ 
++ 	if (!matrix || !payload || !out)
++ 		return -EINVAL;
+++	if (!opts)
+++		opts = &defaults;
+++	threshold = max(opts->hold_threshold, NVT_MATRIX_MIN_THRESHOLD);
+++
++ 	out->count = 0;
+++	out->palm_latched = false;
++ 	ret = nvt_matrix_checksum(payload, bytes, &covered);
++ 	if (ret)
++ 		return ret;
++@@ -491,19 +959,37 @@ int nvt_matrix_process(struct nvt_matrix *matrix, const u8 *payload,
++ 		if (matrix->delta[i] > maximum)
++ 			maximum = matrix->delta[i];
++ 	}
++-	/* Two median subtractions bound the maximum by twice the raw range.
++-	 * Below threshold/4, baseline drift applies and no contact can exist.
++-	 */
++-	if (maximum - minimum < NVT_MATRIX_THRESHOLD / 4)
+++	if (maximum - minimum < threshold / 4)
++ 		maximum = 0;
++ 	else
++ 		maximum = nvt_matrix_filter(matrix);
++-	if (maximum < NVT_MATRIX_THRESHOLD / 2)
++-		for (i = 0; i < nodes; i++)
++-			matrix->reference[i] +=
++-				((s16)get_unaligned_le16(payload + 64 + i * 2) -
++-				 matrix->reference[i]) / 8;
++-	if (maximum >= NVT_MATRIX_THRESHOLD)
++-		nvt_matrix_points(matrix, out);
+++
+++	/* Require 8 consecutive quiet frames before refreshing reference */
+++	if (!opts->active_touch && !matrix->palm_latched &&
+++	    maximum < threshold / 2) {
+++		if (++matrix->base_refresh_count >= NVT_MATRIX_BASE_REFRESH_DELAY) {
+++			for (i = 0; i < nodes; i++)
+++				matrix->reference[i] +=
+++					((s16)get_unaligned_le16(payload + 64 + i * 2) -
+++					 matrix->reference[i]) / 8;
+++			matrix->base_refresh_count = 0;
+++		}
+++	} else {
+++		matrix->base_refresh_count = 0;
+++	}
+++
+++	if (maximum >= threshold) {
+++		nvt_matrix_points(matrix, threshold, maximum, opts, out);
+++	} else if (matrix->palm_latched) {
+++		if (matrix->palm_retain_count <= 1) {
+++			matrix->palm_latched = false;
+++			matrix->palm_retain_count = 0;
+++		} else {
+++			matrix->palm_retain_count--;
+++			if (matrix->palm_retain_count >= 7 && maximum <= 199)
+++				matrix->palm_retain_count >>= 1;
+++		}
+++		out->palm_latched = matrix->palm_latched;
+++	}
++ 	return 1;
++ }
++diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h
++index 771c05b53..50c9beb46 100644
++--- a/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h
+++++ b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h
++@@ -5,36 +5,62 @@
++ #include <linux/types.h>
++ 
++ #define NVT_MATRIX_MAX_POINTS 10
++-#define NVT_MATRIX_SCREEN_WIDTH 3200
++-#define NVT_MATRIX_SCREEN_HEIGHT 2136
++-#define NVT_MATRIX_RESOLUTION 13
+++#define NVT_MATRIX_SCREEN_WIDTH 32000
+++#define NVT_MATRIX_SCREEN_HEIGHT 21360
+++#define NVT_MATRIX_RES_X 134
+++#define NVT_MATRIX_RES_Y 131
+++#define NVT_MATRIX_SHAPE_RES 13
++ #define NVT_MATRIX_SHAPE_MAX 3848
+++#define NVT_MATRIX_CAL_ROWS 40
+++#define NVT_MATRIX_CAL_COLS 60
++ 
++ struct nvt_matrix;
+++struct device;
+++
+++struct nvt_matrix_calibration {
+++	bool loaded;
+++	u16 row_map[NVT_MATRIX_CAL_ROWS];
+++	u16 col_map[NVT_MATRIX_CAL_COLS];
+++	s32 edge_base;
+++	s32 edge_gain;
+++	s32 edge_size;
+++};
++ 
++ struct nvt_matrix_point {
++ 	s32 x, y;
+++	s32 peak;
++ 	u16 major, minor;
++ 	bool palm;
++ };
++ 
++ struct nvt_matrix_frame {
++ 	unsigned int count;
+++	bool palm_latched;
++ 	struct nvt_matrix_point points[NVT_MATRIX_MAX_POINTS];
++ };
++ 
+++struct nvt_matrix_opts {
+++	int hold_threshold;
+++	bool use_calibration;
+++	bool active_touch;
+++};
+++
++ /* Capacity is the maximum node count, from 1 through 4096. The caller
++  * supplies aligned storage of nvt_matrix_size() bytes for the full lifetime.
++  */
++ size_t nvt_matrix_size(unsigned int capacity);
++ struct nvt_matrix *nvt_matrix_init(void *memory, unsigned int capacity);
++ void nvt_matrix_reset(struct nvt_matrix *matrix);
+++void nvt_matrix_load_calibration(struct nvt_matrix *matrix, struct device *dev,
+++				 int lcd_id);
+++bool nvt_matrix_has_calibration(const struct nvt_matrix *matrix);
++ 
++ /* The payload begins after the SPI/event prefix. Return 1 for a decoded
++  * frame (including zero contacts), 0 while learning or for another type,
++- * and a negative errno for a malformed frame. No input state is retained.
+++ * and a negative errno for a malformed frame.
++  */
++ int nvt_matrix_process(struct nvt_matrix *matrix, const u8 *payload,
++-		       size_t bytes, struct nvt_matrix_frame *out);
+++		       size_t bytes, const struct nvt_matrix_opts *opts,
+++		       struct nvt_matrix_frame *out);
++ 
++ #endif
++diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
++index 0d9e85a6d..197b6d16f 100644
++--- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
+++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
++@@ -44,6 +44,34 @@ static int32_t nvt_ts_resume(struct device *dev);
++ struct nvt_ts_data *ts;
++ static uint8_t bTouchIsAwake;
++ 
+++static bool idle_scan_param;
+++module_param_named(idle_scan, idle_scan_param, bool, 0644);
+++MODULE_PARM_DESC(idle_scan, "Enable controller idle baseline/doze commands (default: false)");
+++
+++static bool finger_filter_param = true;
+++module_param_named(finger_filter, finger_filter_param, bool, 0644);
+++MODULE_PARM_DESC(finger_filter, "Enable 5-stage adaptive Kalman/jitter/axis finger filter (default: true)");
+++
+++static bool use_calibration_param = true;
+++module_param_named(use_calibration, use_calibration_param, bool, 0644);
+++MODULE_PARM_DESC(use_calibration, "Use per-panel electrode calibration map and edge stretch (default: true)");
+++
+++static int touch_threshold_param = 260;
+++module_param_named(touch_threshold, touch_threshold_param, int, 0644);
+++MODULE_PARM_DESC(touch_threshold, "Peak delta threshold to start a new touch (default: 260)");
+++
+++static int hold_threshold_param = 180;
+++module_param_named(hold_threshold, hold_threshold_param, int, 0644);
+++MODULE_PARM_DESC(hold_threshold, "Peak delta threshold to sustain an active touch (default: 180)");
+++
+++static int hold_frames_param = 1;
+++module_param_named(hold_frames, hold_frames_param, int, 0644);
+++MODULE_PARM_DESC(hold_frames, "Consecutive missed frames tolerated before lifting a finger (default: 1)");
+++
+++static int debounce_frames_param = 1;
+++module_param_named(debounce_frames, debounce_frames_param, int, 0644);
+++MODULE_PARM_DESC(debounce_frames, "Touchdown pre-warm frames before emitting evdev (default: 1)");
+++
++ #if BOOT_UPDATE_FIRMWARE
++ static struct workqueue_struct *nvt_fwu_wq;
++ extern void Boot_Update_Firmware(struct work_struct *work);
++@@ -101,13 +129,20 @@ static void nvt_input_release(bool palms)
++ 
++ 		if (!slot->active)
++ 			continue;
++-		input_mt_slot(ts->input, s);
++-		if (palms)
++-			input_report_abs(ts->input, ABS_MT_TOOL_TYPE, MT_TOOL_PALM);
++-		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+++		if (slot->visible) {
+++			input_mt_slot(ts->input, s);
+++			if (palms)
+++				input_report_abs(ts->input, ABS_MT_TOOL_TYPE,
+++						 MT_TOOL_PALM);
+++			input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+++			active = true;
+++		}
++ 		slot->active = false;
+++		slot->visible = false;
++ 		slot->palm = false;
++-		active = true;
+++		slot->age = 0;
+++		slot->missed = 0;
+++		nvt_finger_filter_reset_slot(&ts->finger_filter, s);
++ 	}
++ 	if (active) {
++ 		input_report_key(ts->input, BTN_TOUCH, 0);
++@@ -119,80 +154,258 @@ static void nvt_input_reset(void)
++ {
++ 	ts->quiet_since = 0;
++ 	nvt_input_release(false);
+++	nvt_finger_filter_reset(&ts->finger_filter);
++ 	nvt_pen_reset(ts);
++ 	if (ts->matrix)
++ 		nvt_matrix_reset(ts->matrix);
++ }
++ 
+++/*
+++ * Exact global minimum-distance assignment for <= NVT_MATRIX_MAX_POINTS slots
+++ * using the Hungarian algorithm (1-indexed, pure stack integer arithmetic).
+++ * Matches each active slot i in [0, n_slots) to a point index in [0, n_pts)
+++ * or -1 if no assignment within max_dist_sq exists.
+++ */
+++static void nvt_assign_slots(unsigned int n_slots, unsigned int n_pts,
+++			     const s32 *pred_x, const s32 *pred_y,
+++			     const struct nvt_matrix_point *pts,
+++			     s64 max_dist_sq, int *slot_to_pt)
+++{
+++	const s64 inf = (s64)1 << 50;
+++	unsigned int n = max(n_slots, n_pts);
+++	s64 cost[NVT_MATRIX_MAX_POINTS + 1][NVT_MATRIX_MAX_POINTS + 1];
+++	s64 u[NVT_MATRIX_MAX_POINTS + 1] = { 0 };
+++	s64 v[NVT_MATRIX_MAX_POINTS + 1] = { 0 };
+++	int p[NVT_MATRIX_MAX_POINTS + 1] = { 0 };
+++	int way[NVT_MATRIX_MAX_POINTS + 1] = { 0 };
+++	unsigned int i, j;
+++
+++	for (i = 0; i < n_slots; i++)
+++		slot_to_pt[i] = -1;
+++	if (!n_slots || !n_pts)
+++		return;
+++
+++	for (i = 1; i <= n; i++) {
+++		for (j = 1; j <= n; j++) {
+++			if (i <= n_slots && j <= n_pts) {
+++				s64 dx = (s64)pts[j - 1].x - pred_x[i - 1];
+++				s64 dy = (s64)pts[j - 1].y - pred_y[i - 1];
+++				s64 d2 = dx * dx + dy * dy;
+++
+++				cost[i][j] = d2 < max_dist_sq ? d2 : max_dist_sq;
+++			} else {
+++				cost[i][j] = max_dist_sq;
+++			}
+++		}
+++	}
+++
+++	for (i = 1; i <= n; i++) {
+++		s64 minv[NVT_MATRIX_MAX_POINTS + 1];
+++		bool used[NVT_MATRIX_MAX_POINTS + 1] = { false };
+++		int j0 = 0;
+++
+++		p[0] = (int)i;
+++		for (j = 0; j <= n; j++)
+++			minv[j] = inf;
+++		do {
+++			int i0 = p[j0];
+++			s64 delta = inf;
+++			int j1 = 0;
+++
+++			used[j0] = true;
+++			for (j = 1; j <= n; j++) {
+++				s64 cur;
+++
+++				if (used[j])
+++					continue;
+++				cur = cost[i0][j] - u[i0] - v[j];
+++				if (cur < minv[j]) {
+++					minv[j] = cur;
+++					way[j] = j0;
+++				}
+++				if (minv[j] < delta) {
+++					delta = minv[j];
+++					j1 = (int)j;
+++				}
+++			}
+++			for (j = 0; j <= n; j++) {
+++				if (used[j]) {
+++					u[p[j]] += delta;
+++					v[j] -= delta;
+++				} else {
+++					minv[j] -= delta;
+++				}
+++			}
+++			j0 = j1;
+++		} while (p[j0] != 0);
+++		do {
+++			int j1 = way[j0];
+++
+++			p[j0] = p[j1];
+++			j0 = j1;
+++		} while (j0);
+++	}
+++
+++	for (j = 1; j <= n_pts; j++) {
+++		if (p[j] >= 1 && p[j] <= (int)n_slots &&
+++		    cost[p[j]][j] < max_dist_sq)
+++			slot_to_pt[p[j] - 1] = (int)(j - 1);
+++	}
+++}
+++
++ static void nvt_input_report(const struct nvt_matrix_frame *frame)
++ {
++ 	bool taken[NVT_MATRIX_MAX_POINTS] = { false };
++ 	bool ended[NVT_MATRIX_MAX_POINTS] = { false };
+++	bool held[NVT_MATRIX_MAX_POINTS] = { false };
++ 	int matches[NVT_MATRIX_MAX_POINTS];
++-	unsigned int s, p;
+++	unsigned int active_idx[NVT_MATRIX_MAX_POINTS];
+++	s32 pred_x[NVT_MATRIX_MAX_POINTS], pred_y[NVT_MATRIX_MAX_POINTS];
+++	int assigned[NVT_MATRIX_MAX_POINTS];
+++	unsigned int n_active = 0, s, p, i;
++ 	int first = -1;
+++	int touch_thr = clamp(READ_ONCE(touch_threshold_param), 40, 4000);
+++	int max_missed = clamp(READ_ONCE(hold_frames_param), 0, 5);
+++	u32 min_visible_age = (u32)clamp(READ_ONCE(debounce_frames_param), 0, 3) + 1;
+++	bool use_filter = READ_ONCE(finger_filter_param);
+++	bool any_change = false;
+++	u64 ts_ns = ktime_to_ns(ts->thp_timestamp);
++ 
++-	if (nvt_pen_in_range(ts)) {
+++	if (nvt_pen_in_range(ts) || frame->palm_latched) {
++ 		nvt_input_release(true);
++ 		return;
++ 	}
++-	if (!frame->count) {
++-		nvt_input_release(false);
++-		return;
++-	}
++ 
++ 	for (s = 0; s < NVT_MATRIX_MAX_POINTS; s++) {
++-		struct nvt_input_slot *slot = &ts->input_slots[s];
++-		int best = -1, distance = 400 * 400;
++-
++ 		matches[s] = -1;
++-		if (!slot->active)
++-			continue;
++-		for (p = 0; p < frame->count; p++) {
++-			int dx = frame->points[p].x - slot->x;
++-			int dy = frame->points[p].y - slot->y;
++-			int d = dx * dx + dy * dy;
+++		if (ts->input_slots[s].active)
+++			active_idx[n_active++] = s;
+++	}
++ 
++-			if (!taken[p] && d < distance) {
++-				best = p;
++-				distance = d;
+++	/* Velocity-extrapolated prediction for 1-3 fast-moving fingers */
+++	for (i = 0; i < n_active; i++) {
+++		struct nvt_input_slot *slot = &ts->input_slots[active_idx[i]];
+++		s32 px = slot->raw_x;
+++		s32 py = slot->raw_y;
+++
+++		if (n_active <= 3 && slot->age >= 4) {
+++			s64 vx = (s64)slot->raw_x - slot->prev_raw_x;
+++			s64 vy = (s64)slot->raw_y - slot->prev_raw_y;
+++
+++			if (vx * vx + vy * vy >= (s64)500 * 500) {
+++				px += (s32)div64_s64(vx * 2, 3);
+++				py += (s32)div64_s64(vy * 2, 3);
++ 			}
++ 		}
++-		if (best < 0) {
++-			ended[s] = true;
++-			continue;
++-		}
++-		taken[best] = true;
++-		matches[s] = best;
+++		pred_x[i] = px;
+++		pred_y[i] = py;
++ 	}
+++
+++	nvt_assign_slots(n_active, frame->count, pred_x, pred_y, frame->points,
+++			 (s64)4000 * 4000, assigned);
+++
+++	for (i = 0; i < n_active; i++) {
+++		s = active_idx[i];
+++		if (assigned[i] >= 0) {
+++			matches[s] = assigned[i];
+++			taken[assigned[i]] = true;
+++		} else {
+++			struct nvt_input_slot *slot = &ts->input_slots[s];
+++
+++			if (!slot->palm && slot->visible &&
+++			    slot->missed < max_missed) {
+++				slot->missed++;
+++				held[s] = true;
+++			} else {
+++				ended[s] = true;
+++			}
+++		}
+++	}
+++
++ 	for (p = 0; p < frame->count; p++) {
++ 		if (taken[p])
++ 			continue;
+++		if (!frame->points[p].palm && frame->points[p].peak < touch_thr)
+++			continue;
++ 		for (s = 0; s < NVT_MATRIX_MAX_POINTS; s++)
++ 			if (!ts->input_slots[s].active && matches[s] < 0)
++ 				break;
++ 		if (s == NVT_MATRIX_MAX_POINTS)
++ 			break;
++-		matches[s] = p;
+++		matches[s] = (int)p;
++ 	}
+++
++ 	for (s = 0; s < NVT_MATRIX_MAX_POINTS; s++) {
++ 		struct nvt_input_slot *slot = &ts->input_slots[s];
++ 		const struct nvt_matrix_point *point;
+++		bool was_visible;
++ 
++ 		if (ended[s]) {
++-			input_mt_slot(ts->input, s);
++-			input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+++			if (slot->visible) {
+++				input_mt_slot(ts->input, s);
+++				input_mt_report_slot_state(ts->input,
+++							   MT_TOOL_FINGER, false);
+++				any_change = true;
+++			}
++ 			slot->active = false;
+++			slot->visible = false;
++ 			slot->palm = false;
+++			slot->age = 0;
+++			slot->missed = 0;
+++			nvt_finger_filter_reset_slot(&ts->finger_filter, s);
+++			continue;
+++		}
+++		if (held[s]) {
+++			if (slot->visible && !slot->palm && first < 0)
+++				first = (int)s;
++ 			continue;
++ 		}
++ 		if (matches[s] < 0)
++ 			continue;
++ 		point = &frame->points[matches[s]];
+++		was_visible = slot->visible;
+++		if (!slot->active) {
+++			slot->prev_raw_x = point->x;
+++			slot->prev_raw_y = point->y;
+++			slot->age = 1;
+++		} else {
+++			slot->prev_raw_x = slot->raw_x;
+++			slot->prev_raw_y = slot->raw_y;
+++			slot->age++;
+++		}
++ 		slot->palm |= point->palm;
++ 		slot->active = true;
++-		slot->x = point->x;
++-		slot->y = point->y;
+++		slot->missed = 0;
+++		slot->raw_x = point->x;
+++		slot->raw_y = point->y;
+++		slot->major = point->major;
+++		slot->minor = point->minor;
+++
+++		if (slot->age < min_visible_age && !slot->palm) {
+++			/* Pre-warm velocity & axis lock on frame 1 without emitting */
+++			if (use_filter) {
+++				struct nvt_filter_coord raw = { point->x, point->y };
+++
+++				nvt_finger_filter_process(&ts->finger_filter, s,
+++							  1, raw, raw, ts_ns, true);
+++			}
+++			slot->x = point->x;
+++			slot->y = point->y;
+++			continue;
+++		}
+++
+++		slot->visible = true;
+++		if (use_filter) {
+++			struct nvt_filter_coord raw = { point->x, point->y };
+++			struct nvt_filter_coord out = nvt_finger_filter_process(
+++				&ts->finger_filter, s, was_visible ? 2 : 1,
+++				raw, raw, ts_ns, slot->palm);
+++			slot->x = out.x;
+++			slot->y = out.y;
+++		} else {
+++			slot->x = point->x;
+++			slot->y = point->y;
+++		}
++ 		input_mt_slot(ts->input, s);
++ 		/* libinput must see a palm's type before its tracking ID. */
++ 		input_report_abs(ts->input, ABS_MT_TOOL_TYPE,
++@@ -200,13 +413,16 @@ static void nvt_input_report(const struct nvt_matrix_frame *frame)
++ 		input_mt_report_slot_state(ts->input,
++ 					   slot->palm ? MT_TOOL_PALM : MT_TOOL_FINGER,
++ 					   true);
++-		input_report_abs(ts->input, ABS_MT_POSITION_X, point->x);
++-		input_report_abs(ts->input, ABS_MT_POSITION_Y, point->y);
++-		input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR, point->major);
++-		input_report_abs(ts->input, ABS_MT_TOUCH_MINOR, point->minor);
+++		input_report_abs(ts->input, ABS_MT_POSITION_X, slot->x);
+++		input_report_abs(ts->input, ABS_MT_POSITION_Y, slot->y);
+++		input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR, slot->major);
+++		input_report_abs(ts->input, ABS_MT_TOUCH_MINOR, slot->minor);
+++		any_change = true;
++ 		if (!slot->palm && first < 0)
++-			first = s;
+++			first = (int)s;
++ 	}
+++	if (!any_change)
+++		return;
++ 	if (first >= 0) {
++ 		input_report_abs(ts->input, ABS_X, ts->input_slots[first].x);
++ 		input_report_abs(ts->input, ABS_Y, ts->input_slots[first].y);
++@@ -272,8 +488,10 @@ static void nvt_thp_idle_scan(const u8 *payload, bool empty)
++ 	int ret;
++ 
++ 	lockdep_assert_held(&ts->lock);
++-	if (!ts->idle_scan || ts->idle_failed)
+++	if (!READ_ONCE(idle_scan_param) || !ts->idle_scan || ts->idle_failed) {
+++		ts->quiet_since = 0;
++ 		return;
+++	}
++ 
++ 	if (!empty || payload[24] != 4 || payload[56] != 3 ||
++ 	    !READ_ONCE(ts->panel_on) || !bTouchIsAwake || ts->dev_pm_suspend ||
++@@ -316,7 +534,21 @@ static bool nvt_input_frame(void)
++ 	struct nvt_matrix_frame frame;
++ 	int ret;
++ 
++-	ret = nvt_matrix_process(ts->matrix, payload, ts->thp_payload_len, &frame);
+++	{
+++		struct nvt_matrix_opts opts = {
+++			.hold_threshold = clamp(READ_ONCE(hold_threshold_param), 40,
+++						max(READ_ONCE(touch_threshold_param), 40)),
+++			.use_calibration = READ_ONCE(use_calibration_param),
+++			.active_touch = false,
+++		};
+++		unsigned int s;
+++
+++		for (s = 0; s < NVT_MATRIX_MAX_POINTS; s++)
+++			if (ts->input_slots[s].active)
+++				opts.active_touch = true;
+++		ret = nvt_matrix_process(ts->matrix, payload, ts->thp_payload_len,
+++					 &opts, &frame);
+++	}
++ 	nvt_thp_idle_scan(payload, ret > 0 && !frame.count);
++ 	if (ret < 0)
++ 		return false;
++@@ -368,12 +600,15 @@ static int nvt_input_init(void)
++ 	input_set_abs_params(input, ABS_MT_TOUCH_MAJOR, 0, NVT_MATRIX_SHAPE_MAX, 0, 0);
++ 	input_set_abs_params(input, ABS_MT_TOUCH_MINOR, 0, NVT_MATRIX_SHAPE_MAX, 0, 0);
++ 	input_set_abs_params(input, ABS_MT_TOOL_TYPE, 0, MT_TOOL_MAX, 0, 0);
++-	input_abs_set_res(input, ABS_X, NVT_MATRIX_RESOLUTION);
++-	input_abs_set_res(input, ABS_Y, NVT_MATRIX_RESOLUTION);
++-	input_abs_set_res(input, ABS_MT_POSITION_X, NVT_MATRIX_RESOLUTION);
++-	input_abs_set_res(input, ABS_MT_POSITION_Y, NVT_MATRIX_RESOLUTION);
++-	input_abs_set_res(input, ABS_MT_TOUCH_MAJOR, NVT_MATRIX_RESOLUTION);
++-	input_abs_set_res(input, ABS_MT_TOUCH_MINOR, NVT_MATRIX_RESOLUTION);
+++	input_abs_set_res(input, ABS_X, NVT_MATRIX_RES_X);
+++	input_abs_set_res(input, ABS_Y, NVT_MATRIX_RES_Y);
+++	input_abs_set_res(input, ABS_MT_POSITION_X, NVT_MATRIX_RES_X);
+++	input_abs_set_res(input, ABS_MT_POSITION_Y, NVT_MATRIX_RES_Y);
+++	input_abs_set_res(input, ABS_MT_TOUCH_MAJOR, NVT_MATRIX_SHAPE_RES);
+++	input_abs_set_res(input, ABS_MT_TOUCH_MINOR, NVT_MATRIX_SHAPE_RES);
+++	nvt_matrix_load_calibration(ts->matrix, &ts->client->dev, ts->lcd_id);
+++	nvt_finger_filter_init(&ts->finger_filter, NVT_MATRIX_SCREEN_WIDTH,
+++			       NVT_MATRIX_SCREEN_HEIGHT);
++ 	ret = input_mt_init_slots(input, NVT_MATRIX_MAX_POINTS, INPUT_MT_DIRECT);
++ 	if (ret)
++ 		goto free_input;
++@@ -1228,6 +1463,10 @@ static int nvt_thp_status_show(struct seq_file *m, void *v)
++ 	seq_printf(m, "stylus_enabled: %u\n", ts->thp_stylus_mode != 0);
++ 	seq_printf(m, "stylus_mode: %u\n", ts->thp_stylus_mode);
++ 	seq_puts(m, "kernel_input: enabled\n");
+++	seq_printf(m, "calibration_loaded: %d\n", nvt_matrix_has_calibration(ts->matrix));
+++	seq_printf(m, "finger_filter: %d\n", READ_ONCE(finger_filter_param));
+++	seq_printf(m, "use_calibration: %d\n", READ_ONCE(use_calibration_param));
+++	seq_printf(m, "idle_scan: %d\n", READ_ONCE(idle_scan_param));
++ 	seq_printf(m, "payload_length: %u\n", ts->thp_payload_len);
++ 	seq_printf(m, "raw_frame_length: %u\n", nvt_thp_frame_len());
++ 	seq_printf(m, "stream_frame_length: %u\n", nvt_thp_frame_len());
++diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
++index 5e25d8e6b..539d3ac4f 100644
++--- a/drivers/input/touchscreen/nt36532e/nt36xxx.h
+++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
++@@ -35,6 +35,7 @@
++ 
++ #include "nt36xxx_mem_map.h"
++ #include "nt36xxx-matrix.h"
+++#include "nt36xxx-filter.h"
++ #include "nt36xxx-pen.h"
++ 
++ struct proc_dir_entry;
++@@ -42,7 +43,12 @@ struct nvt_pen_input;
++ 
++ struct nvt_input_slot {
++ 	s32 x, y;
++-	bool active, palm;
+++	s32 raw_x, raw_y;
+++	s32 prev_raw_x, prev_raw_y;
+++	u16 major, minor;
+++	u32 age;
+++	u8 missed;
+++	bool active, visible, palm;
++ };
++ 
++ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
++@@ -161,6 +167,7 @@ struct nvt_ts_data {
++ 	struct nvt_matrix *matrix;
++ 	struct nvt_pen_input *pen;
++ 	struct nvt_input_slot input_slots[NVT_MATRIX_MAX_POINTS];
+++	struct nvt_finger_filter finger_filter;
++ 	struct mutex thp_lock; /* protects the frame buffer and stream FIFO */
++ 	u8 *thp_frame;
++ 	bool thp_capture_enabled;
+diff --git a/patches/linux/7.3/series.json b/patches/linux/7.3/series.json
+index 98cd989..8a847c5 100644
+--- a/patches/linux/7.3/series.json
++++ b/patches/linux/7.3/series.json
+@@ -11,8 +11,8 @@
+   "kernel_version": "7.3.10",
+   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
+   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
+-  "target_tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac",
+-  "original_target_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
++  "target_tree": "b4667b42c902bdfd1e080fca70f4a416d1a3a344",
++  "original_target_commit": "8fb062b5b5645c8c63ec020fa26f450b8b4ca496",
+   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
+   "patches": [
+     {
+@@ -7089,6 +7089,19 @@
+       "original_parent": "16f87378ed7c98ee84629f1c7030c8170fe9ae31",
+       "original_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
+       "tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac"
++    },
++    {
++      "file": "0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch",
++      "committer_date": "2026-12-22T03:00:00+08:00",
++      "upstream": {
++        "status": "downstream",
++        "url": "https://github.com/FFT-infra/piano-fedora",
++        "drop_when": "Drop if SunUEFI adopts adaptive finger filtering, domain-tail centroids, and per-panel electrode calibration in nt36532e."
++      },
++      "sha256": "ad8969b9882aea1ae37f5802be2f2c1291973410b98636b2c7814817ddc04c4b",
++      "original_parent": "b93f4f46556cc760263575b8842b22dd4a0b322b",
++      "original_commit": "8fb062b5b5645c8c63ec020fa26f450b8b4ca496",
++      "tree": "b4667b42c902bdfd1e080fca70f4a416d1a3a344"
+     }
+   ],
+   "provenance": {

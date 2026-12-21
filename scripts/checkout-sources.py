@@ -163,7 +163,7 @@ def main():
     if args.mode == "device":
         fastrpc = lock["fastrpc"]
         checkout(fastrpc["url"], fastrpc["commit"], output / "fastrpc")
-        for name in ("librevm", "crosvm", "iris-vaapi"):
+        for name in ("librevm", "crosvm", "iris-vaapi", "phonewave"):
             entry = lock[name]
             checkout(entry["url"], entry["commit"], output / name)
             if name == "crosvm":

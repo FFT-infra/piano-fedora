@@ -2,10 +2,10 @@
 
 设备装好 Fedora 后，内核、固件、相机、触控、传感器、电源模式与图形栈全部通过 COPR `xinyang26/piano-fedora`（`fedora-45-aarch64`）在线升级，不必手工下载安装 RPM。
 
-## 默认维护的 19 个包
+## 默认维护的 22 个包
 
-- **矩阵包（14 个）**：`alsa-xiaomi-piano`、`iio-sensor-proxy-ssc`、`kernel-piano`、`libssc`、`piano-bluez`、`piano-camera`、`piano-fedora-configs`、`piano-fingerprint`、`piano-libfprint`、`piano-libwacom`、`piano-pipewire-gstreamer`、`sm8750-video-accel`、`xiaomi-piano-firmware`、`xiaomi-piano-thp`
-- **设备运行时（3 个）**：`piano-runtime`、`piano-crosvm`、`librevm`
+- **矩阵包（16 个）**：`alsa-xiaomi-piano`、`iio-sensor-proxy-ssc`、`kernel-piano`、`libssc`、`piano-bluez`、`piano-camera`、`piano-fedora-configs`、`piano-fingerprint`、`piano-keyboard-auth`、`piano-libfprint`、`piano-libwacom`、`piano-pipewire-gstreamer`、`piano-usb-sleep-inhibit`、`sm8750-video-accel`、`xiaomi-piano-firmware`、`xiaomi-piano-thp`
+- **设备运行时（4 个）**：`piano-runtime`、`piano-crosvm`、`librevm`、`piano-phonewave`
 - **图形栈（2 组）**：`mesa-piano-*`、`ffmpeg-piano`
 
 ### 启用与日常操作
@@ -113,4 +113,4 @@ gh workflow run publish-copr.yml --ref main \
   -f execute=false
 ```
 
-在平板上验证仓库状态：`python3 scripts/verify-copr-device.py`（检查 19 个包齐全、图形栈已切 `mesa-piano-*`/`ffmpeg-piano`、无 `exclude=kernel-piano`），加 `--install-test` 确认 `dnf upgrade --assumeno` 可选到内核，加 `--extras` 检查 extras 源包状态。
+在平板上验证仓库状态：`python3 scripts/verify-copr-device.py`（检查 22 个包齐全、图形栈已切 `mesa-piano-*`/`ffmpeg-piano`、无 `exclude=kernel-piano`），加 `--install-test` 确认 `dnf upgrade --assumeno` 可选到内核，加 `--extras` 检查 extras 源包状态。

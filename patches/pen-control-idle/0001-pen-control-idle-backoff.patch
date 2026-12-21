@@ -1,0 +1,59 @@
+diff --git a/linux/bsp/common/usr/lib/piano/pen-control.py b/linux/bsp/common/usr/lib/piano/pen-control.py
+index f311925..8d1ed7a 100644
+--- a/linux/bsp/common/usr/lib/piano/pen-control.py
++++ b/linux/bsp/common/usr/lib/piano/pen-control.py
+@@ -236,27 +236,47 @@ class LeScan:
+             self.error(error)
+         self.activity = True
+ 
+-    def device_changed(self, _bus, _sender, _path, _interface, _member, args, _data):
++    def _is_pen_device(self, path, fields):
++        modalias = fields.get('Modalias', '')
++        if modalias and re.fullmatch(
++                r'bluetooth:v0022p(?:5081|4d80)d[0-9a-fA-F]{4}',
++                modalias, re.IGNORECASE):
++            return True
++        addr = fields.get('Address', '').upper()
++        if self.address and addr == self.address.upper():
++            return True
++        if self.address and path and self.address.upper().replace(':', '_') in path.upper():
++            return True
++        return False
++
++    def device_changed(self, _bus, _sender, path, _interface, _member, args, _data):
+         _, fields, _ = args.unpack()
+-        if any(name in fields for name in ('Connected', 'ServicesResolved', 'Paired', 'Trusted')):
++        if not any(name in fields for name in ('Connected', 'ServicesResolved', 'Paired', 'Trusted')):
++            return
++        if self._is_pen_device(path, fields) or 'Connected' in fields or 'ServicesResolved' in fields:
+             self.activity = True
+ 
+     def interfaces_added(self, _bus, _sender, _path, _interface, _member, args, _data):
+-        _, interfaces = args.unpack()
+-        if any(name in interfaces for name in ('org.bluez.Device1', 'org.bluez.GattCharacteristic1')):
++        obj_path, interfaces = args.unpack()
++        dev = interfaces.get('org.bluez.Device1')
++        if dev is not None and self._is_pen_device(obj_path, dev):
+             self.activity = True
++            return
++        if 'org.bluez.GattCharacteristic1' in interfaces:
++            if not self.address or self.address.upper().replace(':', '_') in obj_path.upper():
++                self.activity = True
+ 
+     def wait(self, stopped):
+-        """Wake for BlueZ readiness; two seconds is only the fallback retry."""
++        """Wake for Focus Pen BlueZ readiness; five seconds is the fallback retry."""
+         context = self.GLib.MainContext.default()
+-        until = time.monotonic() + 2
++        until = time.monotonic() + (2 if self.adapter else 5)
+         while not stopped() and time.monotonic() < until:
+             while context.pending():
+                 context.iteration(False)
+             if self.activity:
+                 self.activity = False
+                 return
+-            time.sleep(.02)
++            time.sleep(.15)
+ 
+     def connect_done(self, connection, result, path):
+         self.connecting.discard(path)

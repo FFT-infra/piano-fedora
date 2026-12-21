@@ -1,0 +1,10 @@
+[Unit]
+Description=Restore persisted Piano battery charge policy
+After=local-fs.target systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/piano-charge-policy restore
+
+[Install]
+WantedBy=multi-user.target

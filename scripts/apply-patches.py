@@ -113,8 +113,9 @@ def verify_declared(patch, patch_path):
         )
 
 
-def run_git_apply(sunuefi, patch_path, check_only):
-    command = ["git", "apply", "--whitespace=error-all"]
+def run_git_apply(sunuefi, patch_path, check_only, allow_nested_patch_ws=False):
+    ws = "nowarn" if allow_nested_patch_ws else "error-all"
+    command = ["git", "apply", f"--whitespace={ws}"]
     if check_only:
         command.append("--check")
     command.append(str(patch_path))
@@ -135,7 +136,10 @@ def apply_folder(sunuefi, folder, check_only=False):
         verify_declared(patch, patch_path)
         verify_targets(sunuefi, series, patch)
         check_created(sunuefi, patch)
-        run_git_apply(sunuefi, patch_path, check_only)
+        # 补丁里新建的 .patch 文件本身是 unified diff，上下文行合法包含
+        # " \t" 与空上下文行 " "，不能用 --whitespace=error-all 拒绝。
+        creates_patch = any(p.endswith(".patch") for p in patch.get("creates", []))
+        run_git_apply(sunuefi, patch_path, check_only, allow_nested_patch_ws=creates_patch)
         applied.append(patch["file"])
     return {"series": str(folder.relative_to(ROOT)), "patches": applied}
 

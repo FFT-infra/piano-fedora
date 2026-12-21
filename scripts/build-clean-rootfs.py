@@ -668,6 +668,7 @@ def execute(plan_data):
         *piano_desktop.enable_units(context),
         "piano-touch.service", "piano-camerad.service", "tuned-ppd.service",
         "piano-clock-restore.service", "piano-clock-save.timer",
+        "piano-charge-policy.service", "chronyd.service",
         "piano-physical-platform.service",
         "qbootctl.service",
     ]

@@ -10,6 +10,16 @@
       "targets": {
         "config/release.json": "2109b41315371c5fc305cf8d49dd5b25da8ef0546260cdf3e28554802f34d63e"
       }
+    },
+    {
+      "file": "0002-linux-73-piano-touch-filter.patch",
+      "purpose": "nt36532e 内核态 5 级自适应定点滤波、连续尾域质心、匈牙利多指追踪、掌压锁存与动态逐屏电极校准加载",
+      "targets": {
+        "patches/linux/7.3/series.json": "2dc9d7057ba2e223dde11535a790f90c46ff33868dc9e16fef81c6074c2e2b6f"
+      },
+      "creates": [
+        "patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch"
+      ]
     }
   ]
 }
