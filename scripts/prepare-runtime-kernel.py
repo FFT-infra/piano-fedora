@@ -12,10 +12,8 @@ from pathlib import Path
 
 from piano_artifacts import inspect_kernel, sha256
 
-# syncconfig 会用当前主机的 rustc 重算这些探测项。Rust 未启用时它们不参与
-# 内核或模块编译，构建机与运行机之间的小版本差异（1.99.0 对 1.99.1）不应
-# 让封印配置比对失败。
-HOST_TOOLCHAIN_PROBES = ("CONFIG_RUSTC_",)
+# syncconfig 会用当前主机的 rustc/pahole 重算这些探测项。
+HOST_TOOLCHAIN_PROBES = ("CONFIG_RUSTC_", "CONFIG_PAHOLE_")
 
 
 def comparable_config(text):

@@ -128,7 +128,7 @@ def run(command, **kwargs):
 
 def read_fdt_module(sunuefi):
     sys.path.insert(0, str(sunuefi / "tools"))
-    from compose_piano_dtb import read_fdt
+    from fdt import read_fdt
     return read_fdt
 
 

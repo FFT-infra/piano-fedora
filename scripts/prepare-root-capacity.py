@@ -100,7 +100,7 @@ def resize_and_verify(source, target, target_mib, work):
 
 def configure_source(source, bundle, slot, work):
     require(slot in ("_a", "_b"), "current Android slot is required")
-    image = (bundle / "PianoUEFI-product.img").read_bytes()
+    image = (bundle / "SunUEFI-piano.img").read_bytes()
     kernel, ramdisk = struct.unpack_from("<II", image, 8)
     offset = 4096 + (kernel + 4095) // 4096 * 4096
     app = image[offset:offset + ramdisk]

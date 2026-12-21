@@ -3,14 +3,14 @@
   "target": "sunuefi",
   "note": "按顺序应用。每个补丁的 targets 是应用前该文件必须匹配的摘要；上游更新后不匹配会报错退出，不静默跳过。creates 必须与实际新建的文件完全一致。",
   "base": {
-    "sunuefi_commit": "a6c321d0b3c8bf9ad2b1168904904909c1beee31"
+    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
   },
   "patches": [
     {
       "file": "0001-f2fs-root-fedora-selinux.patch",
       "summary": "在上游 HEAD 上重放 F2FS 与 Fedora SELinux 覆盖，保留新版笔座、蓝牙、睡眠及 PM 诊断配置；根文件系统由 UKI cmdline 指定 F2FS",
       "targets": {
-        "tools/build_piano_full_kernel.py": "ca597e86e5a6aee2885b4ca3c10a2e5edb6643f3152ceb9db87bf24b677f00da"
+        "tools/build_piano_full_kernel.py": "282bf6610097ab125967bd41d8eb6b42d1de615978ca9c337f7f4f261e5e9849"
       },
       "creates": [
         "linux/configs/piano-f2fs.config"
@@ -21,7 +21,7 @@
       "summary": "硬件准备与调试引导接受 F2FS 根分区，不再只认 ext4",
       "targets": {
         "linux/userspace/piano-debug-bootstrap": "e374307a81e4b4efc31c056cb47a129923cd55265a96214268a3ea14f6d75063",
-        "linux/userspace/piano-ram-hardware-prepare": "d55afc216ce0996b0eaf2505d92334ebdceb0c021821c1bdad56643558011de5"
+        "linux/userspace/piano-ram-hardware-prepare": "bedab76a05edc9fc3fed6434086580daedb1480b40c497ba34da47198ac0efa6"
       },
       "creates": []
     },
@@ -37,7 +37,7 @@
       "file": "0005-fedora-nftables.patch",
       "summary": "补齐 Fedora firewalld 与 libvirt 所需 nftables 内核接口，并以模块形式提供 firewalld 自带的全部 conntrack helper，配置后逐项验证",
       "targets": {
-        "tools/build_piano_full_kernel.py": "3a34d894c8567b49222e8e9ddc23de7b026500634dd87f594fd157e530de0f26"
+        "tools/build_piano_full_kernel.py": "6e8060c5c22ba7cfc714d9f755f1753dec622ace4f4b776fe06f4b564f0e7c30"
       },
       "creates": []
     }

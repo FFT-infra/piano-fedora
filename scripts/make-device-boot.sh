@@ -49,7 +49,7 @@ for tool in adb python3 sha256sum; do
     command -v "$tool" >/dev/null || die "missing ${tool}"
 done
 for path in scripts/prepare-device-boot.py boot-tools host-boot-tool \
-            PianoUEFI-product.img; do
+            SunUEFI-piano.img; do
     [ -e "$path" ] || die "missing ${path}; run this script from an unpacked release archive"
 done
 [ -e device-boot ] && die "device-boot/ already exists; move it away before regenerating"

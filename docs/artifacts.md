@@ -6,14 +6,14 @@
 
 | 产物 | 产生入口 | 说明与绑定规则 |
 | --- | --- | --- |
-| UEFI 产品 | `build-uefi.yml` | 锁定 SunUEFI 配方输出 `PianoUEFI-product.img` 与原始 manifest |
+| UEFI 产品 | `build-uefi.yml` | 锁定 SunUEFI 配方输出 `SunUEFI-piano.img` 与原始 manifest |
 | 内核与 SDK | `build-kernel.yml` | 内建 F2FS/SELinux/Gunyah，仅出 `kernel-release-7.3.0` 与绑定的 `kernel-sdk-7.3.0` |
 | 矩阵 RPM 与 SRPM | `host-check.yml` (`build-piano-rpms.yml`) | 编译 14 个矩阵包（含匹配内核的 `kernel-piano`），SRPM 供 COPR 源码重建 |
 | 图形栈 RPM | `build-mesa.yml` / `build-ffmpeg.yml` | `mesa-piano-*`（Adreno A830v1）与启用 v4l2m2m 的 `ffmpeg-piano` |
 | 运行时 RPM | `build-device-runtime.yml` | `piano-runtime`、`piano-crosvm`、`librevm`（`v4l2loopback` 在矩阵内核包中编译） |
 | 基础 rootfs | `build-rootfs.yml` | 按 `desktop=all` 展开五档，记录容器 ID 与实际 RPM 列表 |
 | F2FS 镜像与 initramfs | `build-image.yml` | 装入各组 RPM，比对 `/usr/lib/modules/<release>` 与内核 manifest 逐字节匹配后写入 F2FS |
-| 交付 Bundle | `build-bundle.yml` | 汇总 `sunuefi_esp.img`、`PianoUEFI-product.img`、引导助手、sparse 镜像与校验清单 |
+| 交付 Bundle | `build-bundle.yml` | 汇总 `sunuefi_esp.img`、`SunUEFI-piano.img`、引导助手、sparse 镜像与校验清单 |
 | 扩容与安装工具 | `prepare-install.yml` | 产出 `root-install-<desktop>`、`boot-tools` 与 `host-boot-tool` |
 
 F2FS 镜像写入时通过 GNU tar 完整保留 xattr、ACL、capability 与 SELinux 标签；随后卸载执行 `fsck.f2fs -f --dry-run` 并以 `ro,norecovery` 挂回比对每一项文件属性，全部一致才生成最终镜像 SHA256。
@@ -25,8 +25,8 @@ F2FS 镜像写入时通过 GNU tar 完整保留 xattr、ACL、capability 与 SEL
 每档拥有独立的 `deploy-bundle-<desktop>` artifact，但内部文件名统一不带档位后缀，由 `scripts/release-assets.py` 唯一定义成员表：
 
 - `sunuefi_esp.img`：512 MiB FAT32 分区镜像，按 `esp-manifest.json` 含 systemd-boot、内核/initramfs/合成 `board.dtb`（BLS 布局）或 UKI PE 文件；由 `verify-bundle.py` 流式展开并校验，记录 `HOST_VERIFIED_FEDORA_F2FS_BUNDLE_NOT_DEVICE_VERIFIED`。
-- `PianoUEFI-product.img`：纯 UEFI 产品镜像（合体 BOOT 仍需用户在本地运行 `make-device-boot.sh` 基于本机 96 MiB stock BOOT 生成，不进通用构建包）。
-- `sunuefi-module.zip` 与 `module-manifest.json`：Android 侧引导助手模块（v45.10 起内置，`same_product.product_sha256` 绑定同一次构建的 `PianoUEFI-product.img`）。
+- `SunUEFI-piano.img`：纯 UEFI 产品镜像（合体 BOOT 仍需用户在本地运行 `make-device-boot.sh` 基于本机 96 MiB stock BOOT 生成，不进通用构建包）。
+- `sunuefi-module.zip` 与 `module-manifest.json`：Android 侧引导助手模块（v45.10 起内置，`same_product.product_sha256` 绑定同一次构建的 `SunUEFI-piano.img`）。
 - `pianoroot.f2fs.img.zst` 与 `pianoroot.f2fs.sparse.img`：完整压缩镜像及等价的 sparse 传输镜像（sparse 仅含 `RAW` 与零值 `FILL` 块，不用 `DONT_CARE`）。
 - `initramfs.tar.zst`：`build-image` 用确定性时间戳打出的 initramfs 中间包（五档逐字节一致，仅在 `build-bundle` 中打包进 ESP，不进入最终 Release 归档）。
 - `diagnostic-abl-storage.tar.zst`、`source-runs.json`、组件 manifest 与 `SHA256SUMS`。

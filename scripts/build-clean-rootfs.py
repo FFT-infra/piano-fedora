@@ -257,7 +257,7 @@ def audit_rootfs(rootfs_dir):
         "usr/lib/piano/power-button",
         "usr/lib/piano/piano-ram-hardware-prepare",
         "usr/lib/piano/piano-disk-hardware-prepare",
-        "usr/bin/piano-next-boot",
+        "usr/bin/sunuefi-next-boot",
         "usr/lib/systemd/system/piano-touch.service",
         "usr/lib/piano/piano-camerad",
         "usr/lib/systemd/system/tuned-ppd.service",
@@ -303,7 +303,7 @@ def audit_rootfs(rootfs_dir):
     # 3. 审计 /usr/bin 与 /usr/libexec 下的专有二进制所有权
     unowned_binaries = []
     audit_targets = [
-        root / "usr/bin/piano-next-boot",
+        root / "usr/bin/sunuefi-next-boot",
         root / "usr/bin/piano-touch-view",
         root / "usr/lib/piano/piano-camerad",
         root / "usr/lib/piano/camera-start",

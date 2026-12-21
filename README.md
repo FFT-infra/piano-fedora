@@ -7,32 +7,34 @@
 
 [![host-check](https://github.com/FFT-infra/piano-fedora/actions/workflows/host-check.yml/badge.svg)](https://github.com/FFT-infra/piano-fedora/actions/workflows/host-check.yml)
 
-在小米平板 8 Pro（`piano`，骁龙 8 至尊版 SM8750）上运行原生 Fedora 45（F2FS 根分区，Linux 7.3 主线适配内核），通过 [SunUEFI](https://github.com/slwyts/Project-SunUEFI) 与原生 HyperOS 共存双系统。两个方向都能脱机切换。
+在小米平板 8 Pro（`piano`，骁龙 8 至尊版 SM8750）上运行原生 Fedora 45（F2FS 根分区，Linux 7.3.10 主线适配内核），通过 [SunUEFI](https://github.com/slwyts/Project-SunUEFI) 与原生 HyperOS 共存双系统。两个方向都能脱机切换。
 
-启动链、内核打包、设备树 overlay 与部分 UEFI 补丁来自或移植自 Project SunUEFI；本仓库负责 Fedora 后端、F2FS 全链路、首次分区与相关补丁，架构边界见[系统架构](docs/architecture.md)，署名与文件级许可见 [NOTICE](NOTICE)。
+启动链、内核封存序列、Kbuild 板级设备树与部分 UEFI 补丁来自或移植自 Project SunUEFI；本仓库负责 Fedora 后端、F2FS 全链路、首次分区与相关补丁，架构边界见[系统架构](docs/architecture.md)，署名与文件级许可见 [NOTICE](NOTICE)。
 
 ## 硬件支持
 
-状态图例：✅ 真机验证通过 | ⚠️ 部分可用（带已知限制） | ❌ 未实现或未验证
+硬件支持跟随上游 [Project SunUEFI 项目状态](https://github.com/slwyts/Project-SunUEFI/blob/main/docs/status.md)（内核、设备树与固件均同步至 `sources.lock.json` 锁定的上游提交）；下表列出各子系统当前状态与 Fedora 侧差异。
+
+状态图例：✅ 可用 | ⚠️ 部分可用（带已知限制） | ❌ 未实现
 
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| 显示与渲染 | ✅ | 3200×2136 @ 120Hz，Mesa 26.3.2 Turnip（Adreno 830）硬件加速 |
-| 触控 | ⚠️ | 内核 IRQ 线程已启用手指矩阵解码；用户态卡尔曼滤波路径保留作兜底。内核路径暂不读取原厂逐屏电极校准，跟手度与多指表现待实机长期验收 |
-| 视频编解码 | ✅ | Iris V4L2 M2M 1080p H.264/HEVC 硬编硬解就绪；Chrome 与 Firefox 默认硬解，Fedora Chromium 因 `ffmpeg-free` 限制仅软解，见[已知问题](docs/known-issues.md#触屏网络音频与相机) |
-| 电源与电池 | ✅ | 双电芯电量上报、深度挂起与唤醒正常 |
-| 引导稳定性 | ✅ | `qbootctl.service` 上报 `Successful: 1`，避免 ABL 计数归零掉进 Fastboot |
-| 相机 | ✅ | `piano-camerad` 前后摄直出 NV12 成像正常；开流首帧黑帧与 AE 收敛问题见[已知问题](docs/known-issues.md#触屏网络音频与相机) |
-| 音频 | ⚠️ | 拓扑按原厂矩阵把立体声铺到四扬声器 DAP（功放上限 235）；播放录音连续无 xrun，四扬声器分频与 DAP 效果待实机验收 |
-| 性能调度 | ✅ | TuneD 三档电源模式定 CPU 与 GPU 的频率上限，桌面经 `tuned-ppd` 切换；性能档满载发热见[已知问题](docs/known-issues.md#电源模式与发热) |
-| 无线 | ✅ | Wi-Fi 6E/7、蓝牙 |
-| 传感器 | ✅ | SSC 后端（`libssc` + `iio-sensor-proxy-ssc`）提供加速度计、光感与接近数据，支持自动旋转 |
-| 虚拟化 | ✅ | `/dev/gunyah`、`librevm`、virtio-blk/net 与单 vCPU 客体启动通过；SMP 与图形客体未验 |
-| 双系统往返 | ✅ | 活动槽合体 BOOT 支持 Linux 与 Android 互切，细节见[双系统切换](docs/known-issues.md#双系统切换) |
-| 手写笔 | ⚠️ | Type 29 压感（0-1）、坐标与倾斜正常；侧键与磁吸交互未实现，见[手写笔](docs/known-issues.md#手写笔) |
-| 指纹 | ⚠️ | 预装 `piano-fingerprint` / `piano-libfprint`（Goodix TEE 路径），与 Android 模板隔离；当前版本实机录入解锁未验，见[指纹与硬件](docs/known-issues.md#指纹红外与-hdr) |
-| 红外 | ✅ | `/dev/lirc0` 与 `ir-spi` 驱动就绪，可用 `ir-ctl` 发码 |
-| HDR | ⚠️ | 面板与 DPU 支持 HDR10 及 BT.2020 输出，Fedora `kwin 6.8.4` 起已自带退出 HDR 后背光恢复；色准与峰值亮度未用仪器测量，见[HDR 说明](docs/known-issues.md#hdr) |
+| 显示与渲染 | ✅ | 3200×2136，默认 120 Hz，支持低分辨率缩放、144 Hz、10-bit 输出与 HDR10/BT.2020；Mesa 26.3.2 Turnip/Freedreno（Adreno 830）硬件加速，Fedora `kwin 6.8.4+` 已含退出 HDR 背光恢复（12-bit/FRC 未实现，见[HDR 说明](docs/known-issues.md#hdr)） |
+| 触屏 | ✅ | 内核直接上报标准多点触控，点按、拖动、长按与手势约 144 Hz 可用（360 Hz 未实现）；用户态桥接保留作兜底 |
+| 官方键盘与触控板 | ✅ | 打字、触控板、键盘背光与睡眠恢复可用；GNOME 键盘背光热插拔刷新可选装 extras 中的 `gnome-settings-daemon-piano` |
+| 触控笔 | ✅ | Focus Pen Pro 在 120 Hz 下通过内核 evdev 上报坐标、压感与倾斜，保留磁吸、笔电量、充满停电与自动重新配对；侧键与手势范围见[手写笔](docs/known-issues.md#手写笔) |
+| 视频编解码 | ✅ | Iris V4L2 M2M 1080p H.264/HEVC 硬编硬解与 `sm8750-video-accel` VA-API 就绪；Chrome 与 Firefox 默认硬解，Fedora Chromium 因 `ffmpeg-free` 限制仅软解，见[已知问题](docs/known-issues.md#触屏网络音频与相机) |
+| 电源与电池 | ✅ | 双电池、PD 与小米快充、拓展坞充电与 OTG、合盖恢复、深度挂起与 RTC/电源键唤醒，内核提供 `charge_control_*_threshold` 充电阈值接口（不支持磁盘休眠） |
+| 性能调度 | ✅ | TuneD 三档电源模式定 CPU 与 GPU 频率上限，桌面经 `tuned-ppd` 切换；Fedora 平衡档 CPU 上限低于上游以控制背面发热，见[电源模式与发热](docs/known-issues.md#电源模式与发热) |
+| 音频 | ✅ | 四扬声器播放（原厂功放上限 235）、原生单声道录音、音量调节、DisplayPort 音频路由与睡眠恢复 |
+| 相机与闪光灯 | ✅ | `piano-camerad` 前后摄预览、录像、自动曝光/对焦/白平衡、物理绿色隐私指示灯与两路 LED 闪光灯常亮/短闪，见[已知问题](docs/known-issues.md#触屏网络音频与相机) |
+| 无线 | ✅ | Wi-Fi 6E/7（含断电恢复修复）与蓝牙（p81 板级 NVM，自动读取本机原厂地址） |
+| USB 与外接存储 | ✅ | Type-C 方向与角色切换、5 Gbit/s USB 调试网络、UAS 高速外置存储与 FAT32/exFAT/NTFS 读写 |
+| 传感器与自动亮度 | ✅ | SSC 后端（`libssc` + `iio-sensor-proxy-ssc`）提供自动旋转、光线、距离与罗盘；GNOME 自动亮度曲线见下方 extras |
+| 指纹 | ⚠️ | 预装 `piano-fingerprint` / `piano-libfprint`（Goodix 自包含 Linux TEE 路径），与 Android 模板隔离；初始化与 `fprintd` 枚举就绪，完整录入与匹配复测见[指纹与硬件](docs/known-issues.md#指纹红外与-hdr) |
+| 红外与 NFC | ✅ | `/dev/lirc0` 红外发射可用；内核启用 `fmsh,fm19511` NFC 驱动 |
+| 虚拟化与容器前置 | ✅ | `/dev/gunyah`、`librevm`、`piano-crosvm` 单 vCPU 客体启动可用；内核已启用 `PSI`、`WireGuard`、`fscrypt` 与 `BTF` |
+| 引导与双系统往返 | ✅ | `qbootctl.service` 上报 `Successful: 1`；活动槽合体 BOOT 支持 Linux 与 Android 互切（`sunuefi-next-boot` / `piano-next-boot`），UEFI 菜单支持触屏与官方磁吸键盘，见[双系统切换](docs/known-issues.md#双系统切换) |
 
 ## 桌面
 

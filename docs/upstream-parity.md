@@ -6,20 +6,24 @@
 
 ## 子系统对齐状态
 
+底层内核（Linux 7.3.10 封存序列）、Kbuild 静态板级设备树与固件均已直接跟随 `sources.lock.json` 锁定的 SunUEFI 提交，硬件支持基线与上游 [status.md](https://github.com/slwyts/Project-SunUEFI/blob/main/docs/status.md) 一致；下表重点记录 Fedora 打包与运行时的对齐状态。
+
 | 子系统 / 特性 | Fedora 实现现状 | 已知限制 / 未验部分 |
 | --- | --- | --- |
-| 指纹用户态 | 预装 `piano-fingerprint` + `piano-libfprint`（随上游 TEE 重写，设备枚举就绪） | 真机录入、匹配与锁屏解锁未验，模板与 Android 隔离 |
-| 相机（闪光灯 / JPEG / 高像素 / 录像 / 隐私灯 / 对焦） | 前后摄录像（1920×1440@30）、后摄 8160×6120 RAW10→NV12、闪光频闪、`piano-camera-ctl` JPEG 直出、隐私灯与双向 GT9764BA 对焦已接入 | 开流首帧黑帧与 AE 收敛待优化；新对焦执行器实机长测待补 |
+| 内核与板级 DTB | 同步 SunUEFI Linux 7.3.10（539 条补丁）与 Kbuild 静态 `qcom/sm8750-xiaomi-piano.dtb`，额外打开 `PSI`、`WIREGUARD`、`USB_UAS` 与 `SELinux`/`F2FS` | 跟随上游 pin 手动评审升级 |
+| 指纹用户态 | 预装 `piano-fingerprint` + `piano-libfprint`（随上游自包含 Linux TEE 路径，设备枚举就绪） | 新路径的录入、重开模板与匹配复测待完成，模板与 Android 隔离 |
+| 相机（闪光灯 / JPEG / 高像素 / 录像 / 隐私灯 / 对焦） | 前后摄预览/录像、`piano-camerad` 空闲事件等待与固定分辨率枚举、后摄 8160×6120 RAW10→NV12、闪光灯常亮/短闪、隐私灯与双向 GT9764BA 对焦已接入 | 普通相机应用暂不支持自动闪光 |
 | 电源调度 | 沿用上游的 TuneD profile 与 `tuned-ppd` 映射，每个桌面档都装；平衡档的 CPU 上限比上游低 | 性能档满载时背面温度高，见[已知问题](known-issues.md#电源模式与发热) |
-| 充电、温控与 FFC | 已合入 `0397`/`0398`/`0411`/`0414` 序列 | 满电停充、高温降流与关机充电缺长期实机数据 |
-| 内核触控解码 | 跟进 `0399` / `0431` / `0432`，用户态检测到 `kernel_input: enabled` 后退出 | 内核路径不读逐屏电极校准，跟手度与多指长测待验 |
+| 充电、温控与阈值 | 跟随上游 7.3.10 MCA/SC8541 快充、PMIC 测温与 `charge_control_*_threshold` 充电阈值接口 | 充电阈值与满电停充的长期实机数据待补 |
+| 内核触控解码 | 跟随上游内核多点触控约 144 Hz 直接上报，用户态检测到 `kernel_input: enabled` 后自动退避 | 360 Hz 未实现 |
 | 中文与输入法 | 预装 `glibc-langpack-zh`、`zh_CN.UTF-8` 与拼音输入法 | 无 |
-| 传感器与罗盘 | `iio-sensor-proxy-ssc` + `libssc`（含 Compass 子对象） | 无 |
-| 桌面环境（自动亮度 / KDE HDR / mutter / KDE 默认值） | 默认用 Fedora 原版组件，extras 提供补丁增强；KDE 默认写 `KWIN_DRM_FORCE_SCALING_MODE=FULL` 而禁用 `QT_SCALE_FACTOR` 叠加 | KDE HDR 色准/峰值亮度未测量；外接键盘背光恢复待测 |
-| 红外发射 | `ir_spi` + `/dev/lirc0` 就绪 | 发射功率与波形未仪表校验 |
-| 手写笔 | Type 29 压感（0-1）、坐标与倾斜可用；含第二支笔 `stylus_2_*` 校准参数 | 侧键、捏握、防误触与第二支笔真机实测未完成 |
-| 扬声器 DAP / DP 音频 | 已合成 4 路 DAP 矩阵拓扑与 DP 音频路由 | DAP 实机四声道分频效果与外接 DP 音频未验收 |
-| exFAT / NTFS / 非 4 行对齐显示模式 | 内核启用 `EXFAT_FS` / `NTFS3_FS`；Mesa 带 `renderonly` 高度对齐补丁 | 外置存储挂载与 2400×1602 等非常规模式未真机测 |
+| 传感器与罗盘 | `iio-sensor-proxy-ssc` + `libssc`（自动旋转、光线、距离、罗盘） | 无 |
+| 桌面环境（自动亮度 / KDE HDR / mutter / KDE 默认值） | 默认用 Fedora 原版组件，extras 提供补丁增强；KDE 默认写 `KWIN_DRM_FORCE_SCALING_MODE=FULL` 而禁用 `QT_SCALE_FACTOR` 叠加 | KDE HDR 色准/峰值亮度未测量；12-bit/FRC 未实现 |
+| 红外与 NFC | `ir_spi` + `/dev/lirc0` 就绪；内核启用 `fmsh,fm19511`（`CONFIG_NVMEM_FM19511` / `CONFIG_NFC_NDEF`） | 红外波形未仪表校验 |
+| 手写笔 | Focus Pen Pro 120 Hz 内核 evdev 定位、压感、倾斜、磁吸与笔电量上报 | 部分侧键手势与多笔细节跟随上游 |
+| 扬声器 DAP / DP 音频 | 四扬声器播放（功放上限 235）、原生单声道录音与 DP 音频路由 | 无 |
+| 图形与视频加速 | Mesa 26.3.2（含上游 4 条 Freedreno/Turnip/WSI 补丁）、Iris V4L2 M2M、FFmpeg 9.0.2 BSP 补丁与 `sm8750-video-accel` 1.2.0 | Fedora Chromium 受 `ffmpeg-free` 限制仅软解 |
+| exFAT / NTFS / UAS / WireGuard / BTF | 内核启用 `EXFAT_FS`、`NTFS3_FS`、`USB_UAS`、`WIREGUARD`、`PSI`、`FS_ENCRYPTION` 与 `DEBUG_INFO_BTF` | Waydroid 用户态未预装 |
 
 ## 架构分歧说明
 

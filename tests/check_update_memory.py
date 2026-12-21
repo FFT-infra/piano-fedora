@@ -8,25 +8,28 @@ payload DTB 的 /memory 会在启动时被固件换成设备自己的映射，�
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 if "PIANO_TEST_SUNUEFI" in os.environ:
     SUNUEFI = Path(os.environ["PIANO_TEST_SUNUEFI"])
-    assert (SUNUEFI / "tools/compose_piano_dtb.py").is_file(), \
+    assert (SUNUEFI / "tools/fdt.py").is_file(), \
         "explicit upstream test source is missing"
 else:
     SUNUEFI = next((path for path in (ROOT / "build/test-sources/sunuefi",
                                       ROOT / "build/test-sunuefi")
-                    if (path / "tools/compose_piano_dtb.py").is_file()), None)
-    if SUNUEFI is None:
-        print("SKIP: memory contract needs the SunUEFI FDT codec (PIANO_TEST_SUNUEFI)")
+                    if (path / "tools/fdt.py").is_file()), None)
+    if SUNUEFI is None or not shutil.which("dtc"):
+        print("SKIP: memory contract needs the SunUEFI FDT reader (PIANO_TEST_SUNUEFI) and dtc")
         sys.exit(0)
 
 sys.path.insert(0, str(SUNUEFI / "tools"))
-from compose_piano_dtb import read_fdt, write_fdt
+from fdt import read_fdt
 
 spec = importlib.util.spec_from_file_location("piano_memory", ROOT / "scripts/piano_memory.py")
 memory = importlib.util.module_from_spec(spec)
@@ -34,13 +37,32 @@ spec.loader.exec_module(memory)
 
 
 def dtb(banks, fixed=(), memreserve=()):
-    widths = {"#address-cells": struct.pack(">I", 2), "#size-cells": struct.pack(">I", 2)}
-    tree = {"/": dict(widths), "/memory@80000000": {"device_type": b"memory\0",
-            "reg": b"".join(struct.pack(">QQ", start, size) for start, size in banks)},
-            "/reserved-memory": dict(widths)}
+    lines = ["/dts-v1/;"]
+    for addr, size in memreserve:
+        lines.append(f"/memreserve/ 0x{addr:x} 0x{size:x};")
+    lines += [
+        "/ {",
+        "    #address-cells = <2>;",
+        "    #size-cells = <2>;",
+        "    memory@80000000 {",
+        '        device_type = "memory";',
+    ]
+    if banks:
+        cells = " ".join(f"0x{s >> 32:x} 0x{s & 0xffffffff:x} 0x{l >> 32:x} 0x{l & 0xffffffff:x}"
+                         for s, l in banks)
+        lines.append(f"        reg = <{cells}>;")
+    lines += ["    };", "    reserved-memory {", "        #address-cells = <2>;", "        #size-cells = <2>;"]
     for index, (start, size) in enumerate(fixed):
-        tree[f"/reserved-memory/region{index}"] = {"reg": struct.pack(">QQ", start, size), "no-map": b""}
-    return write_fdt({"tree": tree, "phandles": {}, "reservations": list(memreserve), "boot_cpu": 0})
+        lines += [
+            f"        region{index} {{",
+            f"            reg = <0x{start >> 32:x} 0x{start & 0xffffffff:x} 0x{size >> 32:x} 0x{size & 0xffffffff:x}>;",
+            "            no-map;",
+            "        };",
+        ]
+    lines += ["    };", "};"]
+    dts = "\n".join(lines) + "\n"
+    return subprocess.check_output(["dtc", "-I", "dts", "-O", "dtb", "-o", "-"],
+                                   input=dts.encode(), stderr=subprocess.DEVNULL)
 
 
 def refused(factory):

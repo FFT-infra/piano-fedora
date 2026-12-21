@@ -21,7 +21,7 @@ host-check (build_piano_rpms=true) ─▶ build-rootfs (desktop=all) ─▶ buil
 
 ## 可选装配与主机只读工具
 
-- **`prepare-install`**：按需从 `build-bundle` 扩容 F2FS 镜像并生成 `root-install-<desktop>`（固定首装 `android_slot=_a`）、`boot-tools`（与 bundle `PianoUEFI-product.img` 逐字节一致）与 `host-boot-tool`（静态重打包工具）。SSH 公钥仅在用户本地刷写时通过 `--ssh-key` 注入，不经过 CI。`host-check` 传入 `package_prepare_run` 可通过 `package-install.yml` 只压缩既有 `root-install` 而跳过重编。
+- **`prepare-install`**：按需从 `build-bundle` 扩容 F2FS 镜像并生成 `root-install-<desktop>`（固定首装 `android_slot=_a`）、`boot-tools`（与 bundle `SunUEFI-piano.img` 逐字节一致）与 `host-boot-tool`（静态重打包工具）。SSH 公钥仅在用户本地刷写时通过 `--ssh-key` 注入，不经过 CI。`host-check` 传入 `package_prepare_run` 可通过 `package-install.yml` 只压缩既有 `root-install` 而跳过重编。
 - **本机只读探测**：`scripts/probe-device.sh` 读取设备身份、槽位与实时 GPT；`scripts/verify-new-image.sh` 在主机挂载镜像核对交接前置条件。
 
 ## 设备侧首次安装入口与脚本边界

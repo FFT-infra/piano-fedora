@@ -139,7 +139,7 @@
 /usr/lib/tmpfiles.d/piano-machine-info.conf
 /usr/lib64/dri/msm_drv_video.so
 /usr/libexec/piano-fake-tablet-mode
-/usr/libexec/piano-next-boot-helper
+/usr/libexec/sunuefi-next-boot-helper
 /usr/libexec/piano-wait-display
 /usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf
 /usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/Xiaomi-Pad-8-Pro.conf

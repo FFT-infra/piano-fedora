@@ -2,7 +2,7 @@
 
 Name:           piano-fedora-configs
 Version:        0.1.0
-Release:        22%{?dist}
+Release:        23%{?dist}
 Summary:        System configuration, hardware fixes and power management for Xiaomi Pad 8 Pro (piano)
 License:        MIT AND BSD-2-Clause-Patent AND GPL-2.0-only
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -72,6 +72,7 @@ cp -a usr etc %{buildroot}/
 # symlink to bin.
 chmod 0755 %{buildroot}%{_bindir}/* %{buildroot}%{_libexecdir}/*
 chmod 0755 %{buildroot}/usr/local/bin/* %{buildroot}%{_prefix}/lib/piano/* || true
+ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 
 %files
 # 这份 .repo 不带 noreplace：内核升级放开之后，已装设备上那份还带着
@@ -137,8 +138,9 @@ chmod 0755 %{buildroot}/usr/local/bin/* %{buildroot}%{_prefix}/lib/piano/* || tr
 %{_prefix}/lib/piano/piano-boot-task-snapshot
 
 %{_bindir}/piano-collect-boot
+%{_bindir}/sunuefi-next-boot
 %{_bindir}/piano-next-boot
-%{_libexecdir}/piano-next-boot-helper
+%{_libexecdir}/sunuefi-next-boot-helper
 /usr/local/bin/piano-debug-bootstrap
 /usr/local/bin/piano-debug-stage
 
@@ -200,6 +202,12 @@ if [ -d /run/systemd/system ]; then
 fi
 
 %changelog
+* Mon Dec 21 2026 FFT-infra <dev@piano.invalid> - 0.1.0-23
+- 跟到 SunUEFI 6c7416b2：引导请求工具切换为上游 sunuefi-next-boot /
+  sunuefi-next-boot-helper（保留 /usr/bin/piano-next-boot 符号链接兼容），
+  并同步更新桌面入口、polkit 策略、piano-ram-hardware-prepare 与两个 DMA 校验模块
+  以适配 Kbuild 静态板级 DTB 的 /soc@0 节点路径
+
 * Sat Nov 28 2026 FFT-infra <dev@piano.invalid> - 0.1.0-22
 - 三档电源策略换成 SunUEFI 的 TuneD profile：sysfs 插件直接定 CPU 与 GPU 的频率
   上限，不再经 piano-power-mode 转给 uperf-linux。依赖 tuned-ppd，每个桌面档都有

@@ -73,10 +73,10 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            clang lld llvm make bison flex bc \
+            clang lld llvm make bison flex bc dwarves \
             libssl-dev libelf-dev cpio zstd xz-utils \
             python3 python3-venv git rsync ccache device-tree-compiler kmod
-          for tool in clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip make bison flex bc; do
+          for tool in clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip pahole make bison flex bc; do
             printf '%-14s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
           done
 
@@ -172,6 +172,8 @@ jobs:
               'LIRC': 'y', 'IR_SPI': 'm', 'SND_SEQUENCER': 'm',
               'ARM64_PIANO_OPTIMIZE': 'y', 'LEDS_CLASS_FLASH': 'm',
               'UIO_PIANO_FINGERPRINT': 'm',
+              'PSI': 'y', 'WIREGUARD': 'm', 'USB_UAS': 'm',
+              'DEBUG_INFO_BTF': 'y', 'NVMEM_FM19511': 'm', 'NFC_NDEF': 'm',
           }
           for name, value in required.items():
               assert 'CONFIG_' + name + '=' + value in config, (name, value)
@@ -215,6 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           test -d artifacts/kernels/release
+          test -s artifacts/kernels/release/board.dtb
           ls -lh artifacts/kernels/release
           cat artifacts/kernels/release/manifest.json 2>/dev/null || true
           # 交给 UKI 的 cmdline 必须带 F2FS 根；内核自身不再内嵌引导参数。

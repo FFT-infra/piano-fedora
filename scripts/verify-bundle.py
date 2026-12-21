@@ -13,14 +13,14 @@ import piano_sparse
 
 PROJECT = Path(__file__).resolve().parents[1]
 
-REQUIRED = {"sunuefi_esp.img", "PianoUEFI-product.img", "pianoroot.f2fs.img.zst",
+REQUIRED = {"sunuefi_esp.img", "SunUEFI-piano.img", "pianoroot.f2fs.img.zst",
             "pianoroot.f2fs.sparse.img", "initramfs.tar.zst",
             "root-image-manifest.json", "kernel-manifest.json", "initramfs-manifest.json",
             "esp-manifest.json", "runtime-manifest.json", "mesa-manifest.json",
             "ffmpeg-manifest.json", "rootfs-manifest.json", "source-runs.json", "uefi-source.json",
             "sunuefi-module.zip", "module-manifest.json"}
 ASSETS = {"sunuefi_esp.img": "esp.img",
-          "PianoUEFI-product.img": "PianoUEFI-product.img"}
+          "SunUEFI-piano.img": "SunUEFI-piano.img"}
 
 
 def verify_module(root):
@@ -36,7 +36,7 @@ def verify_module(root):
     package = root / "sunuefi-module.zip"
     if sha256(package) != record.get("zip_sha256"):
         raise ValueError("module ZIP differs from its manifest")
-    if record.get("same_product", {}).get("product_sha256") != sha256(root / "PianoUEFI-product.img"):
+    if record.get("same_product", {}).get("product_sha256") != sha256(root / "SunUEFI-piano.img"):
         raise ValueError("module was built from another product image")
     with zipfile.ZipFile(package) as archive:
         if archive.testzip() is not None:
@@ -55,7 +55,7 @@ def verify(root):
         raise ValueError("bundle is incomplete: " + str(sorted(missing)))
     read = lambda name: json.loads((root / name).read_text())
     source_runs = read("source-runs.json")
-    verify_uefi_source(PROJECT, root / "PianoUEFI-product.img", read("uefi-source.json"), source_runs.get("uefi_run"))
+    verify_uefi_source(PROJECT, root / "SunUEFI-piano.img", read("uefi-source.json"), source_runs.get("uefi_run"))
     verify_module(root)
     kernel = read("kernel-manifest.json")
     kernel_hash = sha256(root / "kernel-manifest.json")

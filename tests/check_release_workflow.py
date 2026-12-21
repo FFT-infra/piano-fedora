@@ -36,7 +36,7 @@ release_assets = load_release_assets()
 # 归档里每份文件的内容。manifest 与镜像只需要可区分字节，测试关心的是
 # 目录形状与清单覆盖，不是镜像语义。
 ARCHIVE_FILES = {
-    "PianoUEFI-product.img": b"uefi product\n",
+    "SunUEFI-piano.img": b"uefi product\n",
     "boot_sunuefi.img": b"esp payload\n",
     "sunuefi_esp.img": b"esp image\n",
     "bundle-manifest.json": b'{"status": "fixture"}\n',

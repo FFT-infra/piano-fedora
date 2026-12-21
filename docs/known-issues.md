@@ -6,9 +6,6 @@
 
 - [显示与关屏](#显示与关屏)
 - [首次启动 GPU 未绑定](#首次启动-gpu-未绑定)
-- [系统缓存（LLCC）没有生效](#系统缓存llcc没有生效)
-- [未开启的内核配置](#未开启的内核配置)
-- [驱动路径未命中（fsa4480）](#驱动路径未命中)
 - [启动时的间歇 Oops](#启动时的间歇-oops)
 - [刷写与读回](#刷写与读回)
 - [首次安装的 userdata](#首次安装的-userdata)
@@ -37,24 +34,6 @@
 ## 首次启动 GPU 未绑定
 
 部分冷装首次开机时可能出现 `msm_dpu ae01000.display-controller: no GPU device was found`，导致 KWin/Mutter 暂时回退到 llvmpipe 软渲染，第二次开机恢复。`patches/kernel/0001-linux-73-series.patch` 已在默认启动命令行中调大 `deferred_probe_timeout` 窗口作为缓解，如遇首启无 GPU 加速直接重启一次即可。
-
----
-
-## 系统缓存（LLCC）没有生效
-
-内核已编入 `CONFIG_QCOM_LLCC=y`，但当前出货设备树写的是 `"qcom,sun-llcc"`，驱动仅匹配 `"qcom,sm8750-llcc"`，`/sys/bus/platform/drivers/qcom-llcc/` 下没有绑定设备。需等待上游驱动或 DT 补齐匹配项。
-
----
-
-## 未开启的内核配置
-
-当前内核镜像 `/proc/config.gz` 中 `CONFIG_PSI`、`CONFIG_WIREGUARD` 与 `CONFIG_USB_UAS` 均未打开，因此 `systemd-oomd` 缺内存压力指标、无法使用内核态 WireGuard、高速 USB 存储会回退到 `usb-storage`。将在后续内核配置更新时补齐。
-
----
-
-## 驱动路径未命中（fsa4480） <a id="驱动路径未命中"></a>
-
-出货 DTB 的 Type-C 音频开关节点写为 `qcom,fsa4480-i2c`，而内核 `typec/mux/fsa4480.c` 只匹配 `fcs,fsa4480` 与 `dioo,dio4485`，导致驱动跳过绑定、无法软件控制 SBU 切换。待补丁加入匹配表。
 
 ---
 
@@ -125,7 +104,7 @@ GNOME 与 KDE 原生订阅 SensorProxy 支持自动旋转；niri 与 Hyprland �
 
 ## 手写笔 <a id="手写笔"></a>
 
-内核驱动支持 Type 29 协议的坐标、0-1 压感、倾斜角与接近感应。侧键映射、防误触手势、磁吸充电状态以及 Focus Pen `stylus_2_*` 校准参数尚未在真机上完整实现或验证。
+内核驱动支持 Focus Pen Pro 120 Hz 坐标、压感、倾斜角与接近感应，并保留磁吸、笔电量上报、充满停电与自动重新配对；部分侧键手势与第二支笔的覆盖范围跟随上游 SunUEFI 进展。
 
 ---
 

@@ -38,9 +38,9 @@ Files in This Staging Folder:
 - README-INSTALL.txt               (this guide)
 - make-device-boot.sh              (repacks device-boot/ from active slot boot)
 - sunuefi_esp.img                  (SunUEFI ESP holding systemd-boot, kernel, DTB)
-- PianoUEFI-product.img            (SunUEFI product firmware)
+- SunUEFI-piano.img            (SunUEFI product firmware)
 - sunuefi-module.zip               (Android boot-assistant module, matches product)
-- module-manifest.json             (binds sunuefi-module.zip to PianoUEFI-product.img)
+- module-manifest.json             (binds sunuefi-module.zip to SunUEFI-piano.img)
 - uefi-source.json                 (UEFI source pin and patch digests)
 - SHA256SUMS                       (checksums matching this folder's files)
 - bundle-manifest.json / root-image-manifest.json / source-runs.json
@@ -109,7 +109,7 @@ ESP image is not a device boot image.
 
 Android-side Boot-Assistant Module:
 Install sunuefi-module.zip in KernelSU/SukiSU and reboot so Android matches
-PianoUEFI-product.img (carries UFS and DWC3 fixes missing from upstream).
+SunUEFI-piano.img (carries UFS and DWC3 fixes missing from upstream).
 
 NEVER RUN THESE COMMANDS:
 - Erasing dtbo_a or dtbo_b (ABL rejects the boot chain with Device Error)

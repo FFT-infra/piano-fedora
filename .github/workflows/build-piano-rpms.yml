@@ -108,7 +108,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq podman zstd rpm createrepo-c \
-            python3 git tar xz-utils patch clang lld llvm make bison flex bc \
+            python3 git tar xz-utils patch clang lld llvm make bison flex bc dwarves \
             libelf-dev libssl-dev cpio kmod gcc
 
       - name: Unpack the matching kernel payload
@@ -137,7 +137,7 @@ jobs:
           test -n "$kernel_release"
           echo "kernel_release=$kernel_release" >> "$GITHUB_OUTPUT"
 
-      - name: Fetch the pinned SunUEFI tree, its board DTB and the pinned dtc
+      - name: Fetch the pinned SunUEFI tree for v4l2loopback and DTB checks
         id: source
         run: |
           set -euo pipefail
@@ -145,10 +145,7 @@ jobs:
           # 内核源码树一起取，与 build-device-runtime 同一套。7.3 的封存序列
           # 自带 Gunyah 驱动，不再有单独的派生输入。
           python3 scripts/checkout-sources.py --output build/sources --mode loopback --kernel
-          test -s build/sources/sunuefi/vendor/piano-linux/board.dtb
           test -d build/sources/sunuefi/upstream/v4l2loopback
-          test -d build/sources/sunuefi/upstream/linux-piano/include/dt-bindings
-          test -s build/sources/dtc/Makefile
           sunuefi_commit=$(git -C build/sources/sunuefi rev-parse HEAD)
           echo "sunuefi_commit=$sunuefi_commit" >> "$GITHUB_OUTPUT"
 
@@ -169,23 +166,15 @@ jobs:
             --kernel build/kernel --sdk build/in/sdk --output build/kernel-runtime
           test -s build/kernel-runtime/v4l2loopback/v4l2loopback.ko
 
-      - name: Compose the board DTB that ships with the kernel
+      - name: Validate and stage the Kbuild board DTB that ships with the kernel
         run: |
           set -euo pipefail
-          # kernel-piano 随包带这份 DTB：build-bundle 把它原样写进 ESP 镜像，设备
-          # 升级内核时 %posttrans 再写一次，全程只有这一处合成。
-          # SoC 温区取自内核源码的 sm8750.dtsi，所以排在上一步之后：那一步重放出
-          # 源码树，并核对过它的提交与 tree 就是这个内核产物的。
-          # libfdt 用锁定的 1.8.1：Ubuntu 24.04 的 1.6.1 会覆盖已存在的 panel phandle。
-          make -C build/sources/dtc -j2 NO_PYTHON=1 NO_YAML=1 dtc fdtoverlay
-          export PATH="$PWD/build/sources/dtc:$PATH"
-          export LD_LIBRARY_PATH="$PWD/build/sources/dtc/libfdt"
-          worktree=$(python3 -c 'import json; print(json.load(open("build/sources/sunuefi/build/release/source-manifest.json"))["worktree"])')
+          # SunUEFI 7472073 起板级 DTB 由内核 Kbuild 直接编译产出在 build/kernel/board.dtb。
+          # 这里校验它与 kernel manifest 的一致性和 SoC 温区绑定，并随 kernel-piano 打包，
+          # 保证装机 ESP 与设备侧 dnf upgrade 内核使用逐字节相同的设备树。
           python3 scripts/compose-board-dtb.py \
-            --sunuefi build/sources/sunuefi --kernel build/kernel \
-            --kernel-source "$worktree" --output build/board-dtb
+            --sunuefi build/sources/sunuefi --kernel build/kernel --output build/board-dtb
           python3 scripts/compose-board-dtb.py --verify build/board-dtb
-          # 少叠一个 overlay 不会让构建失败，只会让对应的硬件在设备上不工作。
           PIANO_TEST_SUNUEFI=build/sources/sunuefi \
             python3 tests/check_bundle_overlays.py --dtb build/board-dtb/board.dtb
 

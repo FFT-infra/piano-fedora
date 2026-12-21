@@ -57,7 +57,7 @@ def main():
     if not shutil.which("dtc") or not shutil.which("cpp"):
         print("SKIP: fragment parsing needs dtc and cpp")
         return 0
-    if not (SUN / "tools/compose_piano_dtb.py").is_file():
+    if not (SUN / "tools/fdt.py").is_file():
         print("SKIP: fragment parsing reuses the pinned SunUEFI FDT reader")
         return 0
     source = """

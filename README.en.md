@@ -7,32 +7,34 @@ English | [简体中文](README.md)
 
 [![host-check](https://github.com/FFT-infra/piano-fedora/actions/workflows/host-check.yml/badge.svg)](https://github.com/FFT-infra/piano-fedora/actions/workflows/host-check.yml)
 
-Native Fedora 45 (F2FS root, Linux 7.3 mainline port) on the Xiaomi Pad 8 Pro (`piano`, Snapdragon 8 Elite SM8750), dual-booted alongside stock HyperOS via [SunUEFI](https://github.com/slwyts/Project-SunUEFI). Switching works in both directions without a host PC.
+Native Fedora 45 (F2FS root, Linux 7.3.10 mainline port) on the Xiaomi Pad 8 Pro (`piano`, Snapdragon 8 Elite SM8750), dual-booted alongside stock HyperOS via [SunUEFI](https://github.com/slwyts/Project-SunUEFI). Switching works in both directions without a host PC.
 
-Project SunUEFI supplies the boot chain, kernel packaging, DT overlays, and base UEFI patches. This repository adds the Fedora backend, end-to-end F2FS support, first-time partitioning, and boot patches. See [Architecture](docs/architecture.md) for the layer split and [NOTICE](NOTICE) for full license attribution.
+Project SunUEFI supplies the boot chain, kernel patch series, Kbuild board device tree, and base UEFI patches. This repository adds the Fedora backend, end-to-end F2FS support, first-time partitioning, and boot patches. See [Architecture](docs/architecture.md) for the layer split and [NOTICE](NOTICE) for full license attribution.
 
 ## Hardware Support
 
-Legend: ✅ Verified on device | ⚠️ Partially working (see notes) | ❌ Not implemented or unverified
+Hardware enablement follows upstream [Project SunUEFI status](https://github.com/slwyts/Project-SunUEFI/blob/main/docs/status.md) (kernel, device tree, and firmware track the commit pinned in `sources.lock.json`). The table below summarizes subsystem status and Fedora-specific notes.
+
+Legend: ✅ Working | ⚠️ Partially working (see notes) | ❌ Not implemented
 
 | Subsystem | Status | Notes |
 | --- | --- | --- |
-| Display | ✅ | 3200×2136 @ 120 Hz, Mesa 26.3.2 Turnip (Adreno 830) hardware acceleration |
-| Touch | ⚠️ | In-kernel finger matrix decode enabled in IRQ thread; user-space Kalman bridge kept as fallback. Kernel path does not read per-panel factory electrode calibration; long-term multitouch feel awaits testing |
-| Video | ✅ | Iris V4L2 M2M 1080p H.264/HEVC encode and decode; Chrome and Firefox decode in hardware, Fedora Chromium falls back to software decode, see [known issues](docs/known-issues.md#触屏网络音频与相机) |
-| Power | ✅ | Dual-cell battery reporting, deep suspend and resume working |
-| Boot stability | ✅ | `qbootctl.service` marks `Successful: 1` so ABL will not drop to Fastboot |
-| Camera | ✅ | `piano-camerad` streams NV12 from front and rear ISPs; first-frame black drop and AE convergence notes in [known issues](docs/known-issues.md#触屏网络音频与相机) |
-| Audio | ⚠️ | Four-speaker DAP matrix topology (amp cap 235) and glitch-free playback/capture; DAP loading and crossover await full device sign-off |
-| Scheduling | ✅ | Three TuneD power profiles set the CPU and GPU frequency ceilings and desktops switch them through `tuned-ppd`; heat under full load in the performance profile is in [known issues](docs/known-issues.md#电源模式与发热) |
-| Wireless | ✅ | Wi-Fi 6E/7, Bluetooth |
-| Sensors | ✅ | SSC backend (`libssc` + `iio-sensor-proxy-ssc`) exposing accelerometer, ambient light, proximity, and auto-rotate |
-| Virtualization | ✅ | `/dev/gunyah`, `librevm`, virtio-blk/net, single-vCPU guest boot verified; SMP and GUI guests unverified |
-| Dual boot | ✅ | Hybrid BOOT in active `boot` slot switches between Linux and Android; see [dual-boot notes](docs/known-issues.md#双系统切换) |
-| Stylus | ⚠️ | Type 29 pressure (0-1), tilt, and coordinates work; side buttons and magnetic attachment unimplemented, see [stylus notes](docs/known-issues.md#手写笔) |
-| Fingerprint | ⚠️ | Ships `piano-fingerprint` / `piano-libfprint` (Goodix TEE path), isolated from Android templates; enrolment and unlock unverified on current image, see [fingerprint notes](docs/known-issues.md#指纹红外与-hdr) |
-| IR blaster | ✅ | `/dev/lirc0` and `ir-spi` ready for `ir-ctl` transmission |
-| HDR | ⚠️ | HDR10 and BT.2020 DPU output active; Fedora `kwin 6.8.4+` includes the HDR-exit backlight restore fix; colour accuracy not instrument-measured, see [HDR notes](docs/known-issues.md#hdr) |
+| Display & GPU | ✅ | 3200×2136, 120 Hz default with low-res scaling, 144 Hz, 10-bit output, and HDR10/BT.2020; Mesa 26.3.2 Turnip/Freedreno (Adreno 830) acceleration; Fedora `kwin 6.8.4+` includes HDR-exit backlight restore (12-bit/FRC unimplemented, see [HDR notes](docs/known-issues.md#hdr)) |
+| Touch | ✅ | In-kernel multitouch reporting (~144 Hz) for taps, drags, long press, and gestures (360 Hz unimplemented); user-space bridge kept as fallback |
+| Keyboard & Trackpad | ✅ | Official magnetic keyboard typing, trackpad, backlight, and suspend resume; GNOME backlight hotplug refresh via optional `gnome-settings-daemon-piano` extras |
+| Stylus | ✅ | Focus Pen Pro 120 Hz coordinates, pressure, and tilt via kernel evdev, plus magnetic attach, battery reporting, charge stop, and auto-re-pair; see [stylus notes](docs/known-issues.md#手写笔) |
+| Video | ✅ | Iris V4L2 M2M 1080p H.264/HEVC encode/decode and `sm8750-video-accel` VA-API; Chrome and Firefox decode in hardware, Fedora Chromium falls back to software decode, see [known issues](docs/known-issues.md#触屏网络音频与相机) |
+| Power & Battery | ✅ | Dual-cell battery, PD/Xiaomi fast charge, dock charging & OTG, lid resume, deep suspend and RTC/power-key wake, kernel `charge_control_*_threshold` sysfs (no hibernation) |
+| Scheduling | ✅ | Three TuneD power profiles set CPU/GPU frequency ceilings switched via `tuned-ppd`; Fedora's balanced profile uses lower CPU caps to keep back-panel temps down, see [thermal notes](docs/known-issues.md#电源模式与发热) |
+| Audio | ✅ | Four-speaker playback (amp cap 235), native mono capture, volume control, DisplayPort audio routing, and suspend resume |
+| Camera & Flash | ✅ | `piano-camerad` front/rear preview, video recording, AE/AF/AWB, hardware green privacy LED, and dual-LED torch/strobe flash, see [known issues](docs/known-issues.md#触屏网络音频与相机) |
+| Wireless | ✅ | Wi-Fi 6E/7 (with full power-cycle recovery) and Bluetooth (p81 board NVM, factory address auto-read) |
+| USB & Storage | ✅ | Type-C orientation/role switching, 5 Gbit/s USB debug network, UAS external storage, and FAT32/exFAT/NTFS read-write |
+| Sensors & Auto-brightness | ✅ | SSC backend (`libssc` + `iio-sensor-proxy-ssc`) for auto-rotate, light, proximity, and compass; GNOME stock lux curve available via extras below |
+| Fingerprint | ⚠️ | Ships `piano-fingerprint` / `piano-libfprint` (self-contained Linux Goodix TEE path), isolated from Android templates; init and `fprintd` enumeration ready, enrolment/match retest in [fingerprint notes](docs/known-issues.md#指纹红外与-hdr) |
+| IR & NFC | ✅ | `/dev/lirc0` IR transmission ready; kernel enables `fmsh,fm19511` NFC driver |
+| Virtualization & Containers | ✅ | `/dev/gunyah`, `librevm`, and `piano-crosvm` single-vCPU guest boot; kernel enables `PSI`, `WireGuard`, `fscrypt`, and `BTF` |
+| Boot & Dual Boot | ✅ | `qbootctl.service` marks `Successful: 1`; hybrid BOOT switches between Linux and Android (`sunuefi-next-boot` / `piano-next-boot`), UEFI menu supports touch and official keyboard, see [dual-boot notes](docs/known-issues.md#双系统切换) |
 
 ## Desktops
 

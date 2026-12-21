@@ -2,14 +2,14 @@
   "schema_version": 1,
   "target": "sunuefi",
   "base": {
-    "sunuefi_commit": "a6c321d0b3c8bf9ad2b1168904904909c1beee31"
+    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
   },
   "patches": [
     {
       "file": "0001-enable-alsa-sequencer.patch",
       "summary": "Fedora 正式配置里把 ALSA sequencer 编成模块，alsa-lib 的 snd-seq 加载不再每次开机失败，/dev/snd/seq 可用",
       "targets": {
-        "tools/build_piano_full_kernel.py": "aff891f453231e3d6e073b926a7b083e59a1fe4324c8e7864d58421244adbe7c"
+        "tools/build_piano_full_kernel.py": "e2ebd4f671b09e87f5d72df1a1c892423a3ae4c9f6e6311f1598e01d9da5b31e"
       },
       "creates": []
     }

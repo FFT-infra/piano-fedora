@@ -102,7 +102,7 @@ def check_bundle(root, verifier=ROOT / "scripts/verify-bundle.py"):
     write = lambda name, value: (root / name).write_text(json.dumps(value))
     # 4096 的整数倍：bundle 自带的 sparse 必须能编码回同一份封存镜像。
     raw = b"verified fixture raw bytes".ljust(4096, b"\0")
-    for name in ("sunuefi_esp.img", "PianoUEFI-product.img", "pianoroot.f2fs.img.zst"):
+    for name in ("sunuefi_esp.img", "SunUEFI-piano.img", "pianoroot.f2fs.img.zst"):
         (root / name).write_bytes(b"fixture")
     # 各档共用的 initramfs 归档；它是平台资产，bundle 缺了就不完整。
     (root / "initramfs.tar.zst").write_bytes(b"fixture")
@@ -129,8 +129,8 @@ def check_bundle(root, verifier=ROOT / "scripts/verify-bundle.py"):
           "files": {
               "esp.img": {"sha256": digest(root / "sunuefi_esp.img"),
                            "bytes": (root / "sunuefi_esp.img").stat().st_size},
-              "PianoUEFI-product.img": {"sha256": digest(root / "PianoUEFI-product.img"),
-                                         "bytes": (root / "PianoUEFI-product.img").stat().st_size},
+              "SunUEFI-piano.img": {"sha256": digest(root / "SunUEFI-piano.img"),
+                                         "bytes": (root / "SunUEFI-piano.img").stat().st_size},
           }})
     proof = {key: True for key in ("file_content_checked", "numeric_owner_checked", "mode_checked", "symlink_targets_checked",
                                    "hardlink_groups_checked", "mtime_checked", "xattr_checked", "fsck_read_only", "fsck_ran_unmounted")}
@@ -154,13 +154,13 @@ def check_bundle(root, verifier=ROOT / "scripts/verify-bundle.py"):
     write("module-manifest.json", {
         "artifact_kind": "android-product-module",
         "zip_sha256": digest(root / "sunuefi-module.zip"),
-        "same_product": {"product_sha256": digest(root / "PianoUEFI-product.img")}})
+        "same_product": {"product_sha256": digest(root / "SunUEFI-piano.img")}})
     source = json.loads((ROOT / "sources.lock.json").read_text())["sources"]["sunuefi"]["commit"]
     uefi = {"schema_version": 1, "run_id": "12345", "workflow": ".github/workflows/build-uefi.yml",
             "producer_commit": "1" * 40, "sunuefi_commit": source,
             "project_source_sha256": uefi_patch_identities(ROOT),
-            "product": {"sha256": digest(root / "PianoUEFI-product.img"),
-                        "bytes": (root / "PianoUEFI-product.img").stat().st_size},
+            "product": {"sha256": digest(root / "SunUEFI-piano.img"),
+                        "bytes": (root / "SunUEFI-piano.img").stat().st_size},
             "evidence": {"kind": "successful-actions-build-log", "log_sha256": "2" * 64}}
     # 交付包绑定的 UEFI 项目补丁要能在 uefi-source.json 里查到，否则 bundle
     # 可以拿一个新的 product 配旧的来源清单。
@@ -652,7 +652,7 @@ def check_bundle_asset_names():
     verifier = (ROOT / "scripts/verify-bundle.py").read_text()
     installer = (ROOT / "scripts/install-f2fs.py").read_text()
     updater = (ROOT / "scripts/update-f2fs.py").read_text()
-    for name in ("sunuefi_esp.img", "PianoUEFI-product.img"):
+    for name in ("sunuefi_esp.img", "SunUEFI-piano.img"):
         assert f"bundle/{name}" in bundle, f"build-bundle does not emit {name}"
         assert name in verifier, f"verify-bundle does not require {name}"
         assert name in installer, f"first-install installer does not read {name}"
@@ -762,26 +762,23 @@ def check_bundle_dtb_matches_kernel_package():
         < text.index("Require the ESP and kernel-piano to carry the same board DTB") \
         < text.index("Assemble and verify the delivery set"), (
         "the DTB gate must run after the ESP exists and before the bundle is assembled")
-    # RPM 矩阵那一侧：合成用锁定的 dtc 与这个内核自己的源码树，build-rpms.sh
-    # 拿到的是合成目录。
+    # RPM 矩阵那一侧：SunUEFI 7472073 起板级 DTB 由内核 Kbuild 直接编出在
+    # build/kernel/board.dtb；这里校验并暂存，build-rpms.sh 拿到的是暂存目录。
     rpms = ".github/workflows/build-piano-rpms.yml"
-    compose = step_body(rpms, "Compose the board DTB that ships with the kernel")
-    assert "make -C build/sources/dtc" in compose and "compose-board-dtb.py" in compose, (
-        "the RPM matrix does not compose the board DTB with the pinned dtc")
-    assert 'LD_LIBRARY_PATH="$PWD/build/sources/dtc/libfdt"' in compose, (
-        "fdtoverlay would load the runner's libfdt instead of the pinned one")
-    assert "--kernel build/kernel" in compose and '--kernel-source "$worktree"' in compose, (
-        "the SoC thermal zones are not taken from the source of the kernel that ships")
+    compose = step_body(rpms, "Validate and stage the Kbuild board DTB that ships with the kernel")
+    assert "compose-board-dtb.py" in compose and "--kernel build/kernel" in compose, (
+        "the RPM matrix does not stage the Kbuild board DTB from the kernel artifact")
+    assert "compose-board-dtb.py --verify build/board-dtb" in compose, (
+        "the staged board DTB is not verified before packaging")
     assert "check_bundle_overlays.py --dtb build/board-dtb/board.dtb" in compose, (
-        "the composed board DTB is packaged without checking what each overlay left in it")
+        "the staged board DTB is packaged without checking SoC thermal and board bindings")
     text = (ROOT / rpms).read_text()
-    # 源码树由 v4l2loopback 那一步重放并与内核产物核对，合成必须排在它后面。
     assert text.index("Compile the kernel-matched v4l2loopback") \
-        < text.index("Compose the board DTB that ships with the kernel") \
+        < text.index("Validate and stage the Kbuild board DTB that ships with the kernel") \
         < text.index("Build the local RPM matrix in Fedora"), (
-        "the board DTB is composed before the kernel source exists, or after the RPMs are built")
+        "the board DTB step must run before building the RPM matrix")
     assert "export BOARD_DTB_DIR=/workspace/build/board-dtb" in text, (
-        "build-rpms.sh is not pointed at the composed board DTB")
+        "build-rpms.sh is not pointed at the staged board DTB")
 
 
 def check_uefi_sealer(root):

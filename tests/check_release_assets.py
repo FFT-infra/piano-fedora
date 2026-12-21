@@ -72,7 +72,7 @@ def test_bundle_members_and_exclusions_are_disjoint():
     excluded = set(release_assets.EXCLUDED_BUNDLE_FILES)
     assert not bundled & excluded, sorted(bundled & excluded)
     # 两份镜像必须进归档：一份交给 Android boot，一份刷进 ESP。
-    for name in ("sunuefi_esp.img", "PianoUEFI-product.img"):
+    for name in ("sunuefi_esp.img", "SunUEFI-piano.img"):
         assert name in bundled, name
     # 模块 ZIP 只能从归档里拿到：ESP 刷写装不到 Android 侧。
     for name in ("sunuefi-module.zip", "module-manifest.json"):

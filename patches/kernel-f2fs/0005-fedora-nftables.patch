@@ -1,11 +1,11 @@
 diff --git a/tools/build_piano_full_kernel.py b/tools/build_piano_full_kernel.py
-index 561e23f..108452f 100644
+index b2b00d2..88ed412 100644
 --- a/tools/build_piano_full_kernel.py
 +++ b/tools/build_piano_full_kernel.py
-@@ -115,6 +115,24 @@ F2FS_OVERRIDES={'CONFIG_F2FS_FS':'y','CONFIG_F2FS_FS_XATTR':'y',
-                 'CONFIG_F2FS_FS_POSIX_ACL':'y','CONFIG_F2FS_FS_SECURITY':'y'}
+@@ -129,6 +129,24 @@ F2FS_OVERRIDES={'CONFIG_F2FS_FS':'y','CONFIG_F2FS_FS_XATTR':'y',
  FEDORA_OVERRIDES={'CONFIG_SECURITY_NETWORK':'y','CONFIG_SECURITY_SELINUX':'y',
-                   'CONFIG_LSM':'"selinux"'}
+                   'CONFIG_LSM':'"selinux"','CONFIG_PSI':'y',
+                   'CONFIG_WIREGUARD':'m','CONFIG_USB_UAS':'m'}
 +# Fedora firewalld and libvirt need connection tracking and NAT switched on. The
 +# shared platform fragment already owns the nftables options themselves, so only
 +# the switches it leaves at their defaults are named here: redefining one of its

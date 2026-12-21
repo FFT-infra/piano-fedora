@@ -1,116 +1,15 @@
 {
   "schema_version": 1,
-  "target": "sunuefi",
   "base": {
-    "sunuefi_commit": "a6c321d0b3c8bf9ad2b1168904904909c1beee31"
+    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
   },
   "patches": [
     {
       "file": "0001-linux-73-series.patch",
-      "summary": "把 DPU 从通道延后清理、Iris 解码顺序与去块、功放增益上限、触屏屏型与 THP 字符设备四条设备适配追加到上游 7.3 封存序列末尾（0465–0468），并把 config/release.json 的根文件系统改成 f2fs、追加 300 秒 deferred probe",
+      "purpose": "Fedora F2FS 根分区与首启 GPU deferred_probe_timeout 启动参数；内核源码树直接沿用 SunUEFI 7.3.10 封存序列",
       "targets": {
-        "patches/linux/7.3/series.json": "d4d9744ba3f9baf4fc867d4e7d32d6ed2e05df3118c804530bbde8912e0bad03",
-        "config/release.json": "eb9419f336771265751224a01eede3a891f916b108b7edbee1c46a50782f2663"
-      },
-      "creates": [
-        "patches/linux/7.3/0465-drm-msm-dpu-tear-a-video-mode-slave-down-after-both-timing-e.patch",
-        "patches/linux/7.3/0466-media-iris-expose-decode-order-output-and-deblocking-control.patch",
-        "patches/linux/7.3/0467-ASoC-qcom-sc8280xp-cap-the-piano-speaker-amplifier-gain.patch",
-        "patches/linux/7.3/0468-Input-nt36532e-expose-the-panel-vendor-and-the-THP-stream-as.patch"
-      ],
-      "dropped": []
-    },
-    {
-      "file": "0002-linux-73-gpi-dma-deep-idle.patch",
-      "summary": "追加 GPI DMA 深度空闲修复（0469）",
-      "targets": {
-        "patches/linux/7.3/series.json": "b16561ebafb61e163039945706a0207809420acc68fa3ef4445188c602420b40"
-      },
-      "creates": [
-        "patches/linux/7.3/0469-spi-geni-qcom-keep-the-system-out-of-deep-idle-while-a-GPI-D.patch"
-      ],
-      "dropped": []
-    },
-    {
-      "file": "0003-linux-73-upstream-2026-10.patch",
-      "summary": "追加 yzddmr6 上游 2026-10 的六组修复（0470–0476）：绑定与诊断配置、孤儿时钟接管与 SM8750 MDSS 域、REGDMA 拆除与 DSI FIFO 诊断、Iris 时间戳与 ktz8866 HWEN、ath12k/电源/PMIC GLINK、tx-macro 通道掩码",
-      "targets": {
-        "patches/linux/7.3/series.json": "166a8c851aefa5c3228e11eba24d94a3ef1dff0dea8e518af51aca19872a8232"
-      },
-      "creates": [
-        "patches/linux/7.3/0470-docs-dt-bindings-piano.patch",
-        "patches/linux/7.3/0471-clk-driver-core-iommu-SM8750-MDSS.patch",
-        "patches/linux/7.3/0472-drm-msm-REGDMA-DSI-FIFO.patch",
-        "patches/linux/7.3/0473-media-iris-drop-timestamp-metadata-that-matches-no-queued-bu.patch",
-        "patches/linux/7.3/0474-backlight-ktz8866-honour-HWEN-timing-and-report-register-fau.patch",
-        "patches/linux/7.3/0475-net-power-soc-usb-WCN7860-PMIC-GLINK-DP.patch",
-        "patches/linux/7.3/0476-ASoC-tx-macro-215.patch"
-      ],
-      "dropped": []
-    },
-    {
-      "file": "0004-linux-73-rpmsg-glink.patch",
-      "summary": "追加 GLINK 暂存回调就绪前到达消息的修复（0477）",
-      "targets": {
-        "patches/linux/7.3/series.json": "b8ddb0f5aed938e6808bf363be2b78dea3219f2e6ec0021db21b1edf1149e5f3"
-      },
-      "creates": [
-        "patches/linux/7.3/0477-rpmsg-glink.patch"
-      ],
-      "dropped": []
-    },
-    {
-      "file": "0005-linux-73-mainline-cherry-picks.patch",
-      "summary": "追加 18 条能干净落地的主线 cherry-pick（0478–0495）",
-      "targets": {
-        "patches/linux/7.3/series.json": "80bf36e012a25c94354b9b27d07f5f75850a4b5071eb34cb004a41332e0c382e"
-      },
-      "creates": [
-        "patches/linux/7.3/0478-soc-qcom-apr-install-the-GPR-callback-before-probing-the-ser.patch",
-        "patches/linux/7.3/0479-scsi-ufs-core-skip-the-critical-health-event-where-it-is-ref.patch",
-        "patches/linux/7.3/0480-wifi-ath12k-disable-CNSS_QDSS_CFG_MISS_V01-for-the-WCN7860.patch",
-        "patches/linux/7.3/0481-drm-msm-a6xx-Fix-RPMH-dependency-votes.patch",
-        "patches/linux/7.3/0482-FROMLIST-wifi-ath12k-prevent-scan-during-firmware-recovery.patch",
-        "patches/linux/7.3/0483-mptcp-fix-msk-timer_ival-reset.patch",
-        "patches/linux/7.3/0484-drm-msm-dpu-compute-the-CRTC-bandwidth-from-the-state-being-.patch",
-        "patches/linux/7.3/0485-media-iris-guard-against-a-NULL-hfi_sys_ops-in-the-interrupt.patch",
-        "patches/linux/7.3/0486-media-iris-cancel-sys-error-work-on-driver-removal.patch",
-        "patches/linux/7.3/0487-Revert-media-qcom-iris-use-disable_irq-during-power-off.patch",
-        "patches/linux/7.3/0488-drm-msm-dpu-keep-MDSS-kernel-doc-attached-to-its-structure.patch",
-        "patches/linux/7.3/0489-dt-bindings-display-msm-use-a-valid-REGDMA-conditional.patch",
-        "patches/linux/7.3/0490-usb-typec-ucsi-Set-ucsi-connector-before-enabling-notificati.patch",
-        "patches/linux/7.3/0491-drm-msm-dp-don-t-report-link-training-success-after-a-reinit.patch",
-        "patches/linux/7.3/0492-drm-msm-dp-Serialize-HPD-state-updates.patch",
-        "patches/linux/7.3/0493-firmware-qcom-tzmem-Use-DO_ONCE_SLEEPABLE-in-qcom_tzmem_enab.patch",
-        "patches/linux/7.3/0494-clk-Ensure-all-RPM-enabled-clocks-are-enabled-before-reparen.patch",
-        "patches/linux/7.3/0495-phy-qcom-qmp-combo-track-whether-the-cached-typec_mux-mode-w.patch"
-      ],
-      "dropped": []
-    },
-    {
-      "file": "0006-linux-73-iris-irq-wait.patch",
-      "summary": "追加 iris 关电前等线程化 IRQ 退出（0496）",
-      "targets": {
-        "patches/linux/7.3/series.json": "845b31cf529cd37bc894925e0fd1d41b9c8205c14122d9a50d29f6ec4bbc8339"
-      },
-      "creates": [
-        "patches/linux/7.3/0496-media-qcom-iris-IRQ.patch"
-      ],
-      "dropped": []
-    },
-    {
-      "file": "0007-linux-73-ufs-mcq-and-board-thermistors.patch",
-      "summary": "追加 UFS MCQ 多队列与 11 路板级测温/PMIC5 Gen4 ADC（0497–0500，末树 5a404cc5）",
-      "targets": {
-        "patches/linux/7.3/series.json": "8b72d8cce5a19f755b41b5db28f9ae5446038ebe27f74793333e29f3f86d8f71"
-      },
-      "creates": [
-        "patches/linux/7.3/0497-arm64-dts-qcom-sm8750-Enable-MCQ-support-for-UFS-controller.patch",
-        "patches/linux/7.3/0498-arm64-dts-qcom-sm8750-Limit-the-UFS-MCQ-window-to-its-regist.patch",
-        "patches/linux/7.3/0499-arm64-dts-qcom-sm8750-pmics-describe-the-PMK8550-ADC.patch",
-        "patches/linux/7.3/0500-arm64-dts-qcom-piano-expose-board-thermistor-temperatures.patch"
-      ],
-      "dropped": []
+        "config/release.json": "2109b41315371c5fc305cf8d49dd5b25da8ef0546260cdf3e28554802f34d63e"
+      }
     }
   ]
 }
