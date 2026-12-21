@@ -16,7 +16,9 @@ import time
 from gi.repository import Gio, GLib
 
 KEY_NAME = 'pmic_pwrkey'
-LID_NAME = 'soc:piano-hall-ml'
+# Kbuild static DTB merges lid-switch (SW_LID) into gpio-keys; legacy DTB used
+# a separate soc:piano-hall-ml input device.
+LID_NAMES = ('gpio-keys', 'soc:piano-hall-ml')
 KEY_POWER, SW_LID = 116, 0
 EV_KEY, EV_SW, EV_SYN, SYN_DROPPED = 1, 5, 0, 3
 LONG_PRESS_MS = 800
@@ -206,7 +208,7 @@ class Inputs:
             if fd in self.dropped:
                 if etype == EV_SYN and code == 0:
                     self.dropped.discard(fd)
-                    if self.devices[fd] == LID_NAME:
+                    if self.devices[fd] in LID_NAMES:
                         self.screen.lid(lid_closed(fd))
                 continue
             if etype == EV_SYN and code == SYN_DROPPED:
@@ -214,7 +216,7 @@ class Inputs:
                 if self.devices[fd] == KEY_NAME:
                     self.cancel_press()
                 continue
-            if self.devices[fd] == LID_NAME:
+            if self.devices[fd] in LID_NAMES:
                 if etype == EV_SW and code == SW_LID:
                     self.screen.lid(bool(value))
             elif etype == EV_KEY and code == KEY_POWER:
@@ -232,7 +234,7 @@ class Inputs:
         return GLib.SOURCE_CONTINUE
 
     def discover(self):
-        for name in (KEY_NAME, LID_NAME):
+        for name in (KEY_NAME, *LID_NAMES):
             if name in self.devices.values():
                 continue
             path = find_device(name)
@@ -241,7 +243,7 @@ class Inputs:
             fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
             try:
                 fcntl.ioctl(fd, EVIOCSCLOCKID, struct.pack('i', time.CLOCK_MONOTONIC))
-                if name == LID_NAME:
+                if name in LID_NAMES:
                     self.screen.lid(lid_closed(fd))
             except OSError:
                 os.close(fd)

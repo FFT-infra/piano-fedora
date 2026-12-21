@@ -43,11 +43,11 @@ wait_bound() {
     done
 }
 
-# The platform device is named after the first reg entry. That entry moved
-# when the CAMSS binding put "top" first (ad27000.isp-ml became
-# ac04000.isp-ml); the node name did not.
+# The platform device is named after the first reg entry. Legacy overlay DTB
+# named the node isp-ml (ad27000.isp-ml / ac04000.isp-ml); Kbuild static DTB
+# uses the mainline node name isp (ac04000.isp).
 camss_device() {
-    for candidate in /sys/bus/platform/devices/*.isp-ml; do
+    for candidate in /sys/bus/platform/devices/*.isp /sys/bus/platform/devices/*.isp-ml; do
         if [ -e "$candidate" ]; then
             echo "$candidate"
             return

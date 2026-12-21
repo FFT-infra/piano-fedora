@@ -240,19 +240,20 @@ def check_power_button_device_names_match_the_kernel():
     设备名来自内核 DTS 的 `input-name`，不是随便起的别名，所以这里拿真机上
     实测到的字符串做基准。
     """
-    LID_DEVICE = "soc:piano-hall-ml"
+    LID_DEVICES = ("gpio-keys", "soc:piano-hall-ml")
     KEY_DEVICE = "pmic_pwrkey"
     script = POWER_BUTTON.read_text(encoding="utf-8")
-    assert f"LID_NAME = '{LID_DEVICE}'" in script, (
-        "power-button must open the lid switch by its kernel input name")
+    assert f"LID_NAMES = {LID_DEVICES!r}" in script, (
+        "power-button must open the lid switch by its kernel input names")
     assert f"KEY_NAME = '{KEY_DEVICE}'" in script
     plasma = PLASMA_BUTTON.read_text(encoding="utf-8")
     assert f"KEY_NAME = '{KEY_DEVICE}'" in plasma, (
         "plasma-power-button must open the power key by its kernel input name")
     for path in (UDEV_RULE,):
         text = path.read_text(encoding="utf-8")
-        assert f'ATTRS{{name}}=="{LID_DEVICE}"' in text, (
-            f"{path.name} must grant uaccess on {LID_DEVICE}")
+        for lid_device in LID_DEVICES:
+            assert f'ATTRS{{name}}=="{lid_device}"' in text, (
+                f"{path.name} must grant uaccess on {lid_device}")
         assert f'ATTRS{{name}}=="{KEY_DEVICE}"' in text, (
             f"{path.name} must grant uaccess on {KEY_DEVICE}")
         assert 'ATTRS{name}=="hall_lid"' not in text, (

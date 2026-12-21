@@ -217,6 +217,10 @@ def main():
         check("\n/usr/local/sbin/piano-debug-bootstrap\n" not in spec_text,
               "piano-fedora-configs.spec must not list /usr/local/sbin/piano-debug-bootstrap "
               "(merged-usr alias of /usr/local/bin, duplicates the same inode)")
+        check("__brp_mangle_shebangs_exclude_from" in spec_text
+              and "chmod 0644 %{buildroot}%{_prefix}/lib/piano/*.py" in spec_text,
+              "piano-fedora-configs.spec must keep piano_dma_*.py 0644 and excluded from "
+              "brp-mangle-shebangs so piano-ram-hardware-prepare SHA256 verification holds")
 
     # 6. 装配后必须清空 /dev、/proc、/sys、/run。DNF/chroot 会在这些目录
     #    留下普通文件（例如 /dev/null）和宿主运行状态（/run/dnf、/run/sshd）。
