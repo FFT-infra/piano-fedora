@@ -106,7 +106,7 @@ def main():
         # 对照的本地一侧就是实际出货的固件树，没有它比不了。
         names = ["piano-firmware-current"]
     if args.mode == "graphics":
-        names = ["piano-mesa-current"]
+        names = []
     if args.mode == "installer":
         names = ["Mu-Silicium", "Mu-Silicium/Mu_Basecore", "simple-init"]
     if args.mode == "device":
@@ -163,7 +163,7 @@ def main():
     if args.mode == "device":
         fastrpc = lock["fastrpc"]
         checkout(fastrpc["url"], fastrpc["commit"], output / "fastrpc")
-        for name in ("librevm", "crosvm", "iris-vaapi", "uperf"):
+        for name in ("librevm", "crosvm", "iris-vaapi"):
             entry = lock[name]
             checkout(entry["url"], entry["commit"], output / name)
             if name == "crosvm":

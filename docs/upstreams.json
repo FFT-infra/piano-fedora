@@ -204,9 +204,8 @@
       "ref": "main",
       "category": "GPU 用户态",
       "role": "GPU 用户态",
-      "decision": "consume",
-      "reason": "Adreno 830 用户态 Mesa 补丁",
-      "lock_key": "piano-mesa",
+      "decision": "reference",
+      "reason": "Adreno 830v1 chip-id 补丁已进入 Mesa 26.3 上游，构建不再读取此仓库",
       "reference_commit": "a89c1e46eef3e161520b084479928aaa5a8e8732",
       "reference_date": "2026-09-27"
     },
@@ -337,11 +336,10 @@
       "ref": "main",
       "category": "runtime",
       "role": "性能守护进程，已不再打包",
-      "decision": "consume",
-      "reason": "锁条目还在，原因与移除条件写在 sources.lock.json 的 role 里",
+      "decision": "reference",
+      "reason": "电源模式已改用 TuneD profile，构建与取源均不再消费此仓库",
       "reference_commit": "edfb14a235c3708b4e9627c819dc28c68596d0f1",
-      "reference_date": "2026-10-15",
-      "lock_key": "uperf"
+      "reference_date": "2026-10-15"
     },
     {
       "repo": "Droid-VM/crosvm",

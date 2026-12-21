@@ -17,7 +17,7 @@ Legend: ✅ Verified on device | ⚠️ Partially working (see notes) | ❌ Not 
 
 | Subsystem | Status | Notes |
 | --- | --- | --- |
-| Display | ✅ | 3200×2136 @ 120 Hz, Mesa 26.2.7 Turnip (Adreno 830) hardware acceleration |
+| Display | ✅ | 3200×2136 @ 120 Hz, Mesa 26.3.2 Turnip (Adreno 830) hardware acceleration |
 | Touch | ⚠️ | In-kernel finger matrix decode enabled in IRQ thread; user-space Kalman bridge kept as fallback. Kernel path does not read per-panel factory electrode calibration; long-term multitouch feel awaits testing |
 | Video | ✅ | Iris V4L2 M2M 1080p H.264/HEVC encode and decode; Chrome and Firefox decode in hardware, Fedora Chromium falls back to software decode, see [known issues](docs/known-issues.md#触屏网络音频与相机) |
 | Power | ✅ | Dual-cell battery reporting, deep suspend and resume working |

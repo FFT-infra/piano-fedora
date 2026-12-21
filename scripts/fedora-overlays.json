@@ -11,12 +11,12 @@
       "fedora_packages": [
         {
           "name": "mesa",
-          "base_version": "26.2.7",
+          "base_version": "26.3.2",
           "pkgs_slug": "mesa-dri-drivers"
         }
       ],
-      "upstream_fix": "freedreno: Add chip-id support for A830v1（Mesa !43878，已随 26.3.0 进入上游） + freedreno renderonly 扫描输出高度对齐（SunUEFI v1.0.0 的 patches/mesa/27.0/0001，已核实可干净套在 Fedora 26.2.7 源码上）",
-      "drop_when": "Fedora 稳定库的 Mesa 同时含 A830v1 chip-id 与非四行对齐高度的 renderonly 修正，且 dnf upgrade 不再需要 mesa-piano 顶替官方包",
+      "upstream_fix": "A830v1 chip-id 已随 Mesa 26.3.0 进入上游并移除；当前保留 SunUEFI patches/mesa/27.0 的四条 Freedreno/Turnip/WSI 补丁（renderonly 高度对齐、Vulkan WSI render-only MR !46619、Freedreno GMEM framebuffer-fetch MR !46946、Turnip A830 细分缓冲 MR !46729）",
+      "drop_when": "Fedora 稳定库的 Mesa 收录上述四条 Freedreno/Turnip/WSI 修复，且 dnf upgrade 不再需要 mesa-piano 顶替官方包",
       "tracking_issue": 53,
       "rebase_on_fedora_update": true,
       "rebase_note": "按新 SRPM 重基本包，核对 adapt_spec 锚点。"

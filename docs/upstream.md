@@ -15,7 +15,7 @@
 
 `.github/workflows/upstream-watch.yml` 每周一运行 `scripts/audit-upstreams.py --execute` 并调用 `scripts/upstream-watch.py`，拿锁定的 `commit` 与上游当前提交比较：带 `tag` 的条目比最新正式 release 的 tag 所指提交，其余比 `ref` 分支头。
 
-- 白名单纯用户态组件（`crosvm`、`librevm`、`piano-mesa`、`piano-sensors`）发生漂移时，在 `upstream-drift` issue 中附带建议 `upstream-watch.py bump` 命令，由维护者审阅后手工更新。
+- 白名单纯用户态组件（`crosvm`、`librevm`、`piano-sensors`）发生漂移时，在 `upstream-drift` issue 中附带建议 `upstream-watch.py bump` 命令，由维护者审阅后手工更新。
 - 内核、UEFI、相机/触控、固件与 `debian-piano` 以及非白名单的厂商树漂移仅开 issue 报告；`upstreams.json` 里不带 `lock_key` 的对照仓库不进这份报告，通过本地手工执行 `audit-upstreams.py --execute [--record-baseline]` 人工复核。
 
 每次跟进上游变更前：完整比对上游具体 commit 与代码差异，复核受影响的补丁 `series.json`、构建容器、DTB/内存交接合同及全链重编产物；绝对不能混用旧二进制或直接照搬上游 16 GB 机器上的设备结论。
