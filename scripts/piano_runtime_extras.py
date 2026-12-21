@@ -23,7 +23,9 @@ def checked_copy(sources, name, output):
     if git("rev-parse", "HEAD") != lock["commit"] or git("status", "--porcelain"):
         raise ValueError("extra runtime source is dirty or not pinned: " + name)
     target = output / (name + "-source")
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns(".git", "target", "build"))
+    # phonewave tracks device rootfs symlinks pointing to target-only paths.
+    shutil.copytree(source, target, symlinks=True,
+                    ignore=shutil.ignore_patterns(".git", "target", "build"))
     return source, target, lock
 
 
