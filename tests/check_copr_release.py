@@ -382,6 +382,33 @@ def test_plan_publication_compares_srpm_bytes(module, tmp):
     assert set(skipped) == {"libssc"}, skipped
     assert skipped["libssc"]["srpm_sha256"] == module.sha256(first)
 
+    # 远程旧构建的 SRPM 已被 COPR 清理（404 -> None）或文件名 NVRA 已变化时，
+    # 不报错中断，直接归入待重建队列。
+    pruned = Path(tmp) / "mesa-piano-26.3.2-2.piano1.fc45.src.rpm"
+    pruned.write_bytes(b"new-mesa")
+    same_nvra = Path(tmp) / "gtk3-3.24.52-7.piano1.fc45.src.rpm"
+    same_nvra.write_bytes(b"gtk3")
+    seen_urls = []
+
+    def fake_remote(url):
+        seen_urls.append(url)
+        return None
+
+    module.remote_sha256 = fake_remote
+    try:
+        todo2, skipped2 = module.plan_publication(
+            [{"package": "mesa", "source": "mesa-piano", "srpm": pruned},
+             {"package": "gtk3", "source": "gtk3", "srpm": same_nvra}],
+            {"mesa-piano": "https://example.invalid/srpm-builds/1/mesa-piano-26.2.7-1.piano2.fc45.src.rpm",
+             "gtk3": "https://example.invalid/srpm-builds/2/gtk3-3.24.52-7.piano1.fc45.src.rpm"},
+        )
+    finally:
+        module.remote_sha256 = original
+    assert [entry["package"] for entry in todo2] == ["mesa", "gtk3"], todo2
+    assert skipped2 == {}, skipped2
+    # 文件名已不同时不必去拉旧 SRPM。
+    assert seen_urls == ["https://example.invalid/srpm-builds/2/gtk3-3.24.52-7.piano1.fc45.src.rpm"], seen_urls
+
 
 def make_graphics(directory, name, *, source=None, variant=None, status=None,
                   drop_srpm=False, corrupt=None):
