@@ -35,7 +35,7 @@ def check_dtb(board_path, sun):
     assert any(p.get("compatible") == b"fmsh,fm19511\0" for p in tree.values())
     assert any(p.get("compatible") == b"dioo,dio4485\0" for p in tree.values())
     assert any(p.get("compatible") == b"qcom,sm8750-llcc-frequency-vote\0" for p in tree.values())
-    assert any(path.startswith("/soc/ufshc@") for path in tree)
+    assert "/soc@0/ufs@1d84000" in tree, "Kbuild board DTB missing /soc@0/ufs@1d84000"
 
     # SoC 温区与降频映射：必须有被动触发点并指向有效冷却设备。
     maps = [path for path in tree if path.startswith("/thermal-zones/") and "/cooling-maps/" in path]
