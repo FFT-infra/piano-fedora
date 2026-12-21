@@ -551,6 +551,12 @@ def remote_sha256(url):
         with urllib.request.urlopen(url, timeout=300) as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(block)
+    except urllib.error.HTTPError as error:
+        # COPR 会定期清理旧 srpm-builds 目录里的源包，404 说明无从核对旧字节，
+        # 返回 None 强制按新 SRPM 重建而不是中断整批发布。
+        if error.code == 404:
+            return None
+        raise PublishError(f"cannot read SRPM {url}: {error}") from error
     except (urllib.error.URLError, OSError) as error:
         raise PublishError(f"cannot read SRPM {url}: {error}") from error
     return digest.hexdigest()
@@ -560,17 +566,19 @@ def plan_publication(entries, builds):
     """把待发布项分成「已按同一份 SRPM 构建过」和「需要提交」。
 
     entries 每项是 {"package", "source", "srpm"}。跳过只认 SRPM 摘要，
-    不认版本号。
+    不认版本号；远程文件名已带不同 NVRA 或已被 COPR 清理（404）时直接重建。
     """
     todo, skipped = [], {}
     for entry in entries:
         remote = builds.get(entry["source"])
         if remote:
-            digest = sha256(entry["srpm"])
-            if remote_sha256(remote) == digest:
-                skipped[entry["package"]] = {"source": entry["source"],
-                                             "srpm_sha256": digest}
-                continue
+            remote_name = Path(urllib.parse.urlparse(remote).path).name
+            if not remote_name.endswith(".src.rpm") or remote_name == entry["srpm"].name:
+                digest = sha256(entry["srpm"])
+                if remote_sha256(remote) == digest:
+                    skipped[entry["package"]] = {"source": entry["source"],
+                                                 "srpm_sha256": digest}
+                    continue
         todo.append(entry)
     return todo, skipped
 
