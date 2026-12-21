@@ -2,7 +2,7 @@
 
 Name:           xiaomi-piano-thp
 Version:        0.2.0
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Pen initializer unit and touch and pen calibration data for Xiaomi Pad 8 Pro (piano)
 License:        MIT
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -11,6 +11,9 @@ Source0:        %{name}-%{version}.tar.gz
 ExclusiveArch:  aarch64
 
 BuildRequires:  systemd-rpm-macros
+# %install 用 python3 从 JSON 生成内核读取的电极校准 .cfg。构建容器里恰好
+# 预装了 python3，COPR 的 mock 根没有，缺这一行整包在 %install 就失败。
+BuildRequires:  python3
 Requires:       systemd
 Requires:       python3
 Requires:       python3-evdev
@@ -85,6 +88,11 @@ chmod 0644 %{buildroot}%{_prefix}/lib/firmware/novatek/piano-*-touch.cfg
 %systemd_postun_with_restart piano-touch.service
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.2.0-10
+- 补上 BuildRequires: python3。%install 用 python3 生成电极校准 .cfg，而
+  COPR 的 mock 构建根没有 python3（本地 podman 容器恰好预装了），0.2.0-9
+  在 COPR build 11573196 的 %install 阶段 `python3: command not found` 失败
+
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.2.0-9
 - 从现有 piano-{boe,csot}.json 在安装期生成 /usr/lib/firmware/novatek/piano-{boe,csot}-touch.cfg，
   供内核 nt36532e_ts 通过 firmware_request_nowarn() 动态加载逐屏电极映射与边缘拉伸参数
@@ -110,11 +118,11 @@ chmod 0644 %{buildroot}%{_prefix}/lib/firmware/novatek/piano-*-touch.cfg
 - p81c-radio.json 补上 `slide`：与上游 BSP 副本逐字节一致。piano-runtime
   的 pen-bluetooth 要求这个键，缺了它每次开机都抛 KeyError 退出
 
-* Sun Nov 09 2026 FFT-infra <dev@piano.invalid> - 0.2.0-3
+* Mon Nov 09 2026 FFT-infra <dev@piano.invalid> - 0.2.0-3
 - piano-touch.service 跟上游 pin 对齐：去掉 touch-start 预启动与
   piano-display 依赖，交给 79-piano-touch udev 规则激活
 
-* Mon Oct 20 2026 FFT-infra <dev@piano.invalid> - 0.2.0-2
+* Tue Oct 20 2026 FFT-infra <dev@piano.invalid> - 0.2.0-2
 - 交还 touch-start/touch-input/pen-bluetooth/piano-touch-view 给 piano-runtime，
   本包不再重复拥有这批由 SunUEFI 生成的运行时文件
 
