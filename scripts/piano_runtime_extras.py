@@ -133,6 +133,10 @@ def build(sources, output, package, put, sha256, run):
     bat_src = source / "services/power/battery-stats"
     put(bat_src / "packaging/battery-statsd.service",
         pw_payload / "usr/lib/systemd/system/battery-statsd.service")
+    put(ROOT / "runtime/phonewave/battery-statsd-wait-battery.conf",
+        pw_payload / "usr/lib/systemd/system/battery-statsd.service.d/10-wait-battery.conf")
+    put(ROOT / "runtime/phonewave/80-piano-battery-stats.rules",
+        pw_payload / "usr/lib/udev/rules.d/80-piano-battery-stats.rules")
     symlink("../battery-statsd.service",
             pw_payload / "usr/lib/systemd/system/multi-user.target.wants/battery-statsd.service")
     put(ufs_src / "packaging/ufs-boot-lpm.service",
@@ -170,7 +174,7 @@ def build(sources, output, package, put, sha256, run):
         put(lic, pw_payload / "usr/share/licenses/piano-phonewave" / lic.name)
     put(bat_src / "LICENSE", pw_payload / "usr/share/licenses/piano-phonewave/LICENSE")
 
-    package("piano-phonewave", pw_payload, output, version="0.1.0", release="3",
+    package("piano-phonewave", pw_payload, output, version="0.1.0", release="4",
             requires=("ffmpeg-piano", "mesa-libEGL", "mesa-libgbm",
                       "libbpf", "elfutils-libelf", "zlib-ng-compat", "curl"),
             license_expression="MIT AND Apache-2.0 AND GPL-2.0-only")

@@ -460,6 +460,10 @@ def verify_runtime_extras(root, runtime_meta):
     files.update({"usr/bin/" + name: digest for name, digest in phonewave["binaries"].items()})
     config = "usr/lib/tmpfiles.d/piano-crosvm.conf"
     files[config] = sha256(ROOT / "runtime/crosvm/piano-crosvm.conf")
+    files["usr/lib/udev/rules.d/80-piano-battery-stats.rules"] = sha256(
+        ROOT / "runtime/phonewave/80-piano-battery-stats.rules")
+    files["usr/lib/systemd/system/battery-statsd.service.d/10-wait-battery.conf"] = sha256(
+        ROOT / "runtime/phonewave/battery-statsd-wait-battery.conf")
     for name, digest in files.items():
         target = guest_resolve(root, "/" + name)
         if not target.is_file() or sha256(target) != digest:

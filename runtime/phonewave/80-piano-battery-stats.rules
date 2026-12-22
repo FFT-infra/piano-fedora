@@ -1,0 +1,6 @@
+# Qualcomm SM8750 xiaomi,piano-battery registers /sys/class/power_supply/battery
+# asynchronously after ADSP + PMIC GLINK come up (~7s), after multi-user.target
+# starts battery-statsd (which exits 0 on "no battery here"). Tag the system
+# battery power_supply for systemd (excluding Device-scoped batteries such as
+# sc96231-pen) so battery-statsd can order after the .device unit.
+ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="battery", ENV{POWER_SUPPLY_TYPE}=="Battery", TAG+="systemd"
