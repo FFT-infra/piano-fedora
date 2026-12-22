@@ -20,13 +20,13 @@ Legend: ✅ Working | ⚠️ Partially working (see notes) | ❌ Not implemented
 | Subsystem | Status | Notes |
 | --- | --- | --- |
 | Display & GPU | ✅ | 3200×2136, 120 Hz default with low-res scaling, 144 Hz, 10-bit output, and HDR10/BT.2020; Mesa 26.3.2 Turnip/Freedreno (Adreno 830) acceleration; Fedora `kwin 6.8.4+` includes HDR-exit backlight restore (12-bit/FRC unimplemented, see [HDR notes](docs/known-issues.md#hdr)) |
-| Touch | ✅ | In-kernel multitouch reporting (~144 Hz) for taps, drags, long press, and gestures (360 Hz unimplemented); user-space bridge kept as fallback |
+| Touch | ✅ | In-kernel multitouch reporting (~144 Hz) with 5-stage adaptive fixed-point filtering, continuous-tail centroids, and per-panel electrode calibration (360 Hz unimplemented); user-space bridge kept as fallback |
 | Keyboard & Trackpad | ✅ | Official magnetic keyboard typing, trackpad, backlight, and suspend resume; GNOME backlight hotplug refresh via optional `gnome-settings-daemon-piano` extras |
 | Stylus | ✅ | Focus Pen Pro 120 Hz coordinates, pressure, and tilt via kernel evdev, plus magnetic attach, battery reporting, charge stop, and auto-re-pair; see [stylus notes](docs/known-issues.md#手写笔) |
 | Video | ✅ | Iris V4L2 M2M 1080p H.264/HEVC encode/decode and `sm8750-video-accel` VA-API; Chrome and Firefox decode in hardware, Fedora Chromium falls back to software decode, see [known issues](docs/known-issues.md#触屏网络音频与相机) |
 | Power & Battery | ✅ | Dual-cell battery, PD/Xiaomi fast charge, dock charging & OTG, lid resume, deep suspend and RTC/power-key wake, kernel `charge_control_*_threshold` sysfs (no hibernation) |
 | Scheduling | ✅ | Three TuneD power profiles set CPU/GPU frequency ceilings switched via `tuned-ppd`; Fedora's balanced profile uses lower CPU caps to keep back-panel temps down, see [thermal notes](docs/known-issues.md#电源模式与发热) |
-| Audio | ✅ | Four-speaker playback (amp cap 235), native mono capture, volume control, DisplayPort audio routing, and suspend resume |
+| Audio | ✅ | Four-speaker playback (FourSemi protection and factory 243 gain with updated UEFI NVMEM calibration, safe fallback to 235 on older UEFI; landscape Dolby EQ and dynamic pregain), dual side-mic stereo capture with stock noise reduction, DisplayPort audio routing, and suspend resume |
 | Camera & Flash | ✅ | `piano-camerad` front/rear preview, video recording, AE/AF/AWB, hardware green privacy LED, and dual-LED torch/strobe flash, see [known issues](docs/known-issues.md#触屏网络音频与相机) |
 | Wireless | ✅ | Wi-Fi 6E/7 (with full power-cycle recovery) and Bluetooth (p81 board NVM, factory address auto-read) |
 | USB & Storage | ✅ | Type-C orientation/role switching, 5 Gbit/s USB debug network, UAS external storage, and FAT32/exFAT/NTFS read-write |

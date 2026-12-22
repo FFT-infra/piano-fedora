@@ -20,29 +20,28 @@
 
 每次跟进上游变更前：完整比对上游具体 commit 与代码差异，复核受影响的补丁 `series.json`、构建容器、DTB/内存交接合同及全链重编产物；绝对不能混用旧二进制或直接照搬上游 16 GB 机器上的设备结论。
 
-## `v1.0.0` 固件的设备验证范围
+## `216a9635` 固件的设备验证范围
 
-`sunuefi` 锁到 `v1.0.0`（`a6c321d0`）之后，这个 pin 的 UEFI 固件只在一台参考平板上换过。平板上是经 COPR 就地升级上来的 `denial` 档系统，没有用 `v45.11` 镜像重装。换 pin 后下表作废，按新固件重做。
+`sunuefi` 锁到 `216a9635` 之后，这个 pin 的 UEFI 固件已在一台参考平板上经 Android 侧模块升级实测。平板上是经 COPR 就地升级上来的 `denial` 档系统，没有用 `v45.14` 镜像重装。换 pin 后下表作废，按新固件重做。
 
 | 验证面 | 已通过内容 | 尚未覆盖 |
 | --- | --- | --- |
-| 固件产物 | 这个 pin 上 `build-uefi` 产出的 `PianoUEFI-product.img`，SHA256 `b89b37056aa12ce50f43430d97a8a657b434d936f8cd326919895c529a4686e9`，与 `v45.11` 五档 `build-bundle` 记录的 `product_sha256` 相同；换固件用的是同一次构建的模块载荷，模块清单声明的 `product_sha256` 也是这个值 | 无 |
-| 换固件（主机离线） | 对 `boot_b` 的备份执行 `piano-boot-repack upgrade`；换固件前后两份合体 BOOT 各自 `restore` 出的原厂 BOOT 逐字节相同 | 在 Android 里安装 `sunuefi-module.zip` 的路径，见[升级](upgrade.md#3-单独升级-uefi-固件与引导助手) |
-| 写入 | 在 Linux 下直接写 `boot_b`，落盘并清页缓存后回读，SHA256 与换固件后的镜像相同 | 从原始 GPT 开始的首次安装 |
-| 启动 | `systemctl reboot` 后回到 `denial` 会话，`uname -r` 为 `7.3.3-piano-sunuefi-cachy-optimize-b1795512178-g384787daa271`，与这个 pin 上 `build-kernel` 产物的 `kernel_release` 相同；`systemctl --failed` 为空 | 关机后的冷启动；其余四档 |
-| 固件表 | `/sys/firmware/efi/systab` 有 `ACPI20` 项；`/sys/firmware/acpi/tables` 不存在，内核仍按 DTB 启动 | ACPI 表的内容 |
-| 请求页 | 换固件保留了原有请求；启动后 `piano-next-boot status` 报 `target: 2`（Linux）、`sequence: 2`、`original_kernel_changed: false`，`boot_device` 指向 `boot_b` | 切到 Android 再切回的往返与原厂 Recovery |
-| 只读冒烟 | 登录用户运行 `scripts/verify-device-smoke.py`，8 项通过 | 冒烟不看的相机出图、触控采样与视频硬解，见[真机取证脚本](internals.md#真机取证脚本) |
+| 固件产物 | 这个 pin 上 `build-uefi`（run `51106795831`）产出的模块载荷：`fd.bin` SHA256 `7a6008bf8bf60a1f4e1b62125e3b242e6cf16d5a3237711b1be6f8c0e6a953ff`、`app.bin` SHA256 `08607e038e1b78f7f3df12fc557f9fe1324b50de1a245c41c1c3d6b20ab843cd`，与 `v45.14` 五档 `build-bundle` 使用同一次 UEFI 构建 | 无 |
+| 换固件（Android 模块） | 在 Android 侧经 KernelSU 安装 `SunUEFI-Piano-1.0.0.zip`（versionCode 11），执行 `manager.sh reinstall` 原地升级活动槽 `boot_b`（`WRITTEN_READBACK_VERIFIED`、`restored_source_verified: true`、`canonical_wrapper_verified: true`）并安装早期存储维护 `/metadata/sunuefi/storage-early.rc` | 从原始 GPT 开始的首次安装 |
+| 往返切换与直启 | 切换至 Android（`target: 0`）重启激活模块（WebUI 与 Action 均就绪），再切换至 Linux（`target: 2`）直启进入 Fedora `denial` 桌面；`uname -r` 为 `7.3.10-piano-sunuefi-cachy-optimize-b1797256480-g5363d686ea55`，系统与用户态均 0 个 failed unit，0 条 SELinux AVC 拒绝 | 其余四档桌面镜像的冷装与原厂 Recovery |
+| 只读 NVMEM 校准交接 | Linux 设备树检出 `/sys/firmware/devicetree/base/reserved-memory/nvram@cf7b9000/nvmem-layout/foursemi-re25@0` 与 `nvram@cf7be000/nvmem-layout/offset@0`；四路功放自动进入 FourSemi 保护 243 增益档，WirePlumber `dap-playback-level.lua` 联动与 48 kHz 立体声双麦录音通过 | 外接 DisplayPort 音频路由 |
+| 调度与伴随服务 | `aleph2`（`sched_ext`）开机自启并经休眠唤醒保持活跃；`battery-statsd` 经 udev 规则等待系统电池就绪后冷启动正常；`ufs-boot-lpm` 冷启动正常 | 长时间满载与多轮挂起稳定性压测 |
 
-[PR 验收门槛](internals.md#pr-验收门槛)要求的首次分区安装、同一流水线镜像的冷装与 Android ↔ Linux 往返都不在上表范围内，这组结果不能记作通过真机设备验收。
+[PR 验收门槛](internals.md#pr-验收门槛)要求的首次分区安装与同一流水线镜像的冷装不在上表范围内，这组结果不能记作完整冷装真机验收。
 
 ## 核心补丁分叉与策略
 
-本仓库内核补丁集（`patches/kernel/`）在封存上游 290 条补丁之后追加自有 36 条适配补丁。各份累积补丁依次改写 SunUEFI 的 `patches/linux/7.3/series.json`，重放完成后该文件的 `target_tree` 字段就是目标树；`patches/kernel/series.json` 记录的是每份补丁改写后各文件的 sha256，由 `apply-patches.py --check` 核对。其余 Fedora 临时重编包的移除条件记录于 `scripts/fedora-overlays.json`。主要策略包括：
+本仓库内核补丁集（`patches/kernel/`）在封存上游 Linux 7.3.10 的 553 条补丁之后追加自有 1 条适配补丁（`0773-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch`，共 554 条）。`patches/kernel/0001` 改写 `config/release.json` 启动参数，`0002` 追加触控补丁并更新 `patches/linux/7.3/series.json` 的 `target_tree`；各组补丁的 `series.json` 均记录目标文件摘要，由 `apply-patches.py --check` 逐条核对。其余 Fedora 临时重编包的移除条件记录于 `scripts/fedora-overlays.json`。主要策略包括：
 
-- **内核与触控解码**：启用 LLVM 23.1.5 + ThinLTO + `-O3` + `CONFIG_ARM64_PIANO_OPTIMIZE`；跟进上游 `0399` / `0431` / `0432` 在内核 IRQ 线程做手指矩阵与笔解码，`/proc/nvt_thp_status` 输出 `kernel_input: enabled` 时由用户态 `piano-touch-view` 自动退避（两者仅在 BlueZ 笔初始化保留交互）。
-- **电源与充电**：`0415`-`0422` 接入 4.0.6 循环充电、MCA/SC8541 FFC 与 PPS。
-- **启动与固件补丁**：同步支持 BLS（`/linux/<release>/`）与单 UKI 布局，`EFI_DT_FIXUP_PROTOCOL` 启动期重写 `/memory`；`patches/uefi-ufs` 与 `patches/uefi-dwc3-halt` 补充 UFS 唤醒及 USB 复位容错。
+- **内核与触控解码**：启用 LLVM 23.1.5 + ThinLTO + `-O3` + `CONFIG_ARM64_PIANO_OPTIMIZE`；在上游内核 IRQ 线程手指/笔解码基线上合入 `0773`（64 位 Q16.16 定点 5 级自适应滤波、连续尾域质心、匈牙利多指追踪、掌压锁存与动态逐屏电极校准），`/proc/nvt_thp_status` 输出 `kernel_input: enabled` 时由用户态 `piano-touch-view` 自动退避。
+- **调度、虚拟化与兼容开关**：`patches/kernel-tuning` 开启 `CONFIG_SCHED_CLASS_EXT=y`、`CONFIG_FUNCTION_TRACER=y`（供 ARM64 BPF trampoline 与 `phonewave/aleph2`）及 `CONFIG_NTSYNC=m`；`patches/kernel-gunyah` 启用内置 Gunyah；`patches/kernel-snd-seq` 编入 `CONFIG_SND_SEQUENCER=m`；`patches/pen-control-idle` 放宽无笔待机 BLE 轮询间隔。
+- **电源与充电**：跟随上游 7.3.10 的 4.0.6 循环充电、MCA/SC8541 FFC、PPS 直充温控与防电荷泵过流策略，以及合盖后触控板中断防打断深度睡眠修复。
+- **启动与固件补丁**：同步支持 BLS（`/linux/<release>/`）与单 UKI 布局，`EFI_DT_FIXUP_PROTOCOL` 启动期重写 `/memory` 并通过只读 NVMEM 传递 RTC 偏移与四路扬声器电阻校准；`patches/uefi-ufs` 与 `patches/uefi-dwc3-halt` 补充 1 TB UFS 唤醒及 USB 复位容错；`patches/android-module` 在 OTA 或重刷 BOOT 后自动重新认领。
 - **桌面与命令行**：GSD 移植原厂 108 点 lux 曲线与启动锁屏状态读取；默认启动命令行（`patches/kernel/0001-linux-73-series.patch`）设置正整数 `deferred_probe_timeout` 缓解首次冷启 GPU 未绑定问题。
 
 ## 内存与面板边界

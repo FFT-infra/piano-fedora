@@ -20,13 +20,13 @@
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
 | 显示与渲染 | ✅ | 3200×2136，默认 120 Hz，支持低分辨率缩放、144 Hz、10-bit 输出与 HDR10/BT.2020；Mesa 26.3.2 Turnip/Freedreno（Adreno 830）硬件加速，Fedora `kwin 6.8.4+` 已含退出 HDR 背光恢复（12-bit/FRC 未实现，见[HDR 说明](docs/known-issues.md#hdr)） |
-| 触屏 | ✅ | 内核直接上报标准多点触控，点按、拖动、长按与手势约 144 Hz 可用（360 Hz 未实现）；用户态桥接保留作兜底 |
+| 触屏 | ✅ | 内核直接上报标准多点触控，含 5 级自适应定点滤波、连续尾域质心与逐屏电极校准，点按、拖动、长按与手势约 144 Hz 可用（360 Hz 未实现）；用户态桥接保留作兜底 |
 | 官方键盘与触控板 | ✅ | 打字、触控板、键盘背光与睡眠恢复可用；GNOME 键盘背光热插拔刷新可选装 extras 中的 `gnome-settings-daemon-piano` |
 | 触控笔 | ✅ | Focus Pen Pro 在 120 Hz 下通过内核 evdev 上报坐标、压感与倾斜，保留磁吸、笔电量、充满停电与自动重新配对；侧键与手势范围见[手写笔](docs/known-issues.md#手写笔) |
 | 视频编解码 | ✅ | Iris V4L2 M2M 1080p H.264/HEVC 硬编硬解与 `sm8750-video-accel` VA-API 就绪；Chrome 与 Firefox 默认硬解，Fedora Chromium 因 `ffmpeg-free` 限制仅软解，见[已知问题](docs/known-issues.md#触屏网络音频与相机) |
 | 电源与电池 | ✅ | 双电池、PD 与小米快充、拓展坞充电与 OTG、合盖恢复、深度挂起与 RTC/电源键唤醒，内核提供 `charge_control_*_threshold` 充电阈值接口（不支持磁盘休眠） |
 | 性能调度 | ✅ | TuneD 三档电源模式定 CPU 与 GPU 频率上限，桌面经 `tuned-ppd` 切换；Fedora 平衡档 CPU 上限低于上游以控制背面发热，见[电源模式与发热](docs/known-issues.md#电源模式与发热) |
-| 音频 | ✅ | 四扬声器播放（原厂功放上限 235）、原生单声道录音、音量调节、DisplayPort 音频路由与睡眠恢复 |
+| 音频 | ✅ | 四扬声器播放（配套新版 UEFI NVMEM 校准开启 FourSemi 保护与原厂 243 增益，旧 UEFI 安全回落 235；含横屏 Dolby 均衡与动态预增益）、双侧边麦立体声录音与原厂降噪、DisplayPort 音频路由与睡眠恢复 |
 | 相机与闪光灯 | ✅ | `piano-camerad` 前后摄预览、录像、自动曝光/对焦/白平衡、物理绿色隐私指示灯与两路 LED 闪光灯常亮/短闪，见[已知问题](docs/known-issues.md#触屏网络音频与相机) |
 | 无线 | ✅ | Wi-Fi 6E/7（含断电恢复修复）与蓝牙（p81 板级 NVM，自动读取本机原厂地址） |
 | USB 与外接存储 | ✅ | Type-C 方向与角色切换、5 Gbit/s USB 调试网络、UAS 高速外置存储与 FAT32/exFAT/NTFS 读写 |
