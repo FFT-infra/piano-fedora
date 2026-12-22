@@ -1,5 +1,24 @@
+diff --git a/linux/configs/piano-platform.config b/linux/configs/piano-platform.config
+index 6fa5d35..22ba9bc 100644
+--- a/linux/configs/piano-platform.config
++++ b/linux/configs/piano-platform.config
+@@ -68,10 +68,11 @@ CONFIG_IP_ADVANCED_ROUTER=y
+ CONFIG_IP_MULTIPLE_TABLES=y
+ CONFIG_IPV6_MULTIPLE_TABLES=y
+ 
+-# SteamOS Manager creates a tracefs instance for its performance telemetry.
+-# Keep event tracing available without enabling function instrumentation.
++# Enable event tracing and function tracing (ARM64 DYNAMIC_FTRACE / BPF
++# trampoline for sched_ext fentry probes such as phonewave/aleph2).
++# ENABLE_DEFAULT_TRACERS depends on !GENERIC_TRACER and is superseded by FUNCTION_TRACER.
+ CONFIG_FTRACE=y
+-CONFIG_ENABLE_DEFAULT_TRACERS=y
++CONFIG_FUNCTION_TRACER=y
+ 
+ # The board-specific MCA transport owns the GLINK power endpoint.
+ CONFIG_BATTERY_QCOM_BATTMGR=n
 diff --git a/tools/build_piano_full_kernel.py b/tools/build_piano_full_kernel.py
-index fbf395d..9a1e4c2 100644
+index fbf395d..fda8eed 100644
 --- a/tools/build_piano_full_kernel.py
 +++ b/tools/build_piano_full_kernel.py
 @@ -116,7 +116,9 @@ PLATFORM_OVERRIDES.update({key: 'm' for key in (

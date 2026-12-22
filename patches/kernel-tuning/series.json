@@ -10,6 +10,7 @@
       "file": "0001-sched-ext-and-ntsync.patch",
       "summary": "在 Fedora 内核策略中启用 CONFIG_SCHED_CLASS_EXT=y、CONFIG_FUNCTION_TRACER=y 与 CONFIG_NTSYNC=m",
       "targets": {
+        "linux/configs/piano-platform.config": "007b67a37629bff36b914d637117357fa5914bdc2efa6746b7ab468a935f7e4e",
         "tools/build_piano_full_kernel.py": "2f224d0b51db7120297eb5b133bf139caa1a8705565a522709d5c39da33641fe"
       },
       "creates": []
