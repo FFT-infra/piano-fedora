@@ -106,6 +106,7 @@ CHAINS = {
             "product.json",
             # 包归属契约：构建时逐条核对，改它等于改产物。
             "runtime/matrix-owned-paths.txt",
+            "runtime/phonewave",
             "scripts/build-device-runtime.py",
             "scripts/piano_artifacts.py",
             # 运行时的触控与相机增量都在这两个模块里，构建器 import 它们。

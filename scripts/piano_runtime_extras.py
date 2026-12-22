@@ -68,24 +68,120 @@ def build(sources, output, package, put, sha256, run):
     pw_build = output / "phonewave-target"
     pw_env = dict(os.environ, CARGO_TARGET_DIR=str(pw_build),
                   CARGO_BUILD_JOBS=os.environ.get("PIANO_BUILD_JOBS", "2"))
-    rec_src = source / "services/screen/screen-record"
-    bat_src = source / "services/power/battery-stats"
-    run(["cargo", "build", "--locked", "--release"], cwd=rec_src, env=pw_env)
-    run(["cargo", "build", "--locked", "--release"], cwd=bat_src, env=pw_env)
+    rust_services = (
+        ("services/screen/screen-record", ("screen-record",)),
+        ("services/power/battery-stats", ("battery-statsd", "battery-stats")),
+        ("services/weather/weatherd", ("weatherd",)),
+        ("services/wallpaper/video-wallpaper", ("video-wallpaper",)),
+        ("services/push/pushd", ("phonewave-pushd",)),
+        ("services/wallpaper/wallpaper-depth", ("wallpaper-depth",)),
+    )
+    for rel_dir, _bins in rust_services:
+        run(["cargo", "build", "--locked", "--release"], cwd=source / rel_dir, env=pw_env)
+
+    # aleph2: CO-RE sched_ext BPF frame-aware CPU scheduler (native aarch64 build).
+    aleph_src = source / "services/cpu/aleph2"
+    aleph_build = pw_build / "aleph2"
+    aleph_build.mkdir(parents=True, exist_ok=True)
+    with (aleph_build / "vmlinux.h").open("wb") as out:
+        subprocess.run(
+            ["xz", "-dc", str(aleph_src / "include/vmlinux/arm64/vmlinux.h.xz")],
+            stdout=out, check=True)
+    run([
+        "clang", "-g", "-O2",
+        f"-ffile-prefix-map={aleph_src}=.",
+        "-mcpu=v3", "-target", "bpf", "-D__TARGET_ARCH_arm64", "-mlittle-endian",
+        "-I", aleph_build, "-I", aleph_src / "include",
+        "-I", aleph_src / "include/bpf-compat", "-I", "/usr/include",
+        "-Wall", "-Wno-compare-distinct-pointer-types", "-Wno-microsoft-anon-tag",
+        "-fms-extensions",
+        "-c", aleph_src / "src/aleph2.bpf.c",
+        "-o", aleph_build / "aleph2.bpf.o",
+    ])
+    run(["bpftool", "gen", "object", aleph_build / "aleph2.linked.o", aleph_build / "aleph2.bpf.o"])
+    with (aleph_build / "aleph2.bpf.skel.h").open("wb") as out:
+        subprocess.run(
+            ["bpftool", "gen", "skeleton", str(aleph_build / "aleph2.linked.o"), "name", "aleph2"],
+            stdout=out, check=True)
+    run([
+        "clang", "-fuse-ld=lld", "-O2", "-g",
+        f"-ffile-prefix-map={aleph_src}=.",
+        "-Wall",
+        "-I", aleph_build, "-I", aleph_src / "include", "-I", aleph_src / "src",
+        "-o", aleph_build / "aleph2",
+        aleph_src / "src/aleph2.c",
+        "-lbpf", "-lelf", "-lz", "-lpthread", "-lm",
+    ])
+
+    def symlink(target, destination):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.is_symlink() or destination.exists():
+            destination.unlink()
+        destination.symlink_to(target)
+
     pw_payload = output / "phonewave-payload"
-    put(pw_build / "release/screen-record", pw_payload / "usr/bin/screen-record", True)
-    put(pw_build / "release/battery-statsd", pw_payload / "usr/bin/battery-statsd", True)
-    put(pw_build / "release/battery-stats", pw_payload / "usr/bin/battery-stats", True)
+    for _rel_dir, bins in rust_services:
+        for name in bins:
+            put(pw_build / "release" / name, pw_payload / "usr/bin" / name, True)
+    put(aleph_build / "aleph2", pw_payload / "usr/bin/aleph2", True)
+    ufs_src = source / "services/boot/ufs-boot-lpm"
+    put(ufs_src / "ufs-boot-lpm", pw_payload / "usr/bin/ufs-boot-lpm", True)
+    fetch_helper = ROOT / "runtime/phonewave/piano-wallpaper-depth-fetch"
+    put(fetch_helper, pw_payload / "usr/bin/piano-wallpaper-depth-fetch", True)
+
+    # System units (+ vendor wants symlinks for safe auto-start services).
+    bat_src = source / "services/power/battery-stats"
     put(bat_src / "packaging/battery-statsd.service",
         pw_payload / "usr/lib/systemd/system/battery-statsd.service")
+    symlink("../battery-statsd.service",
+            pw_payload / "usr/lib/systemd/system/multi-user.target.wants/battery-statsd.service")
+    put(ufs_src / "packaging/ufs-boot-lpm.service",
+        pw_payload / "usr/lib/systemd/system/ufs-boot-lpm.service")
+    put(ufs_src / "packaging/ufs-boot-lpm-release.service",
+        pw_payload / "usr/lib/systemd/system/ufs-boot-lpm-release.service")
+    symlink("../ufs-boot-lpm.service",
+            pw_payload / "usr/lib/systemd/system/sysinit.target.wants/ufs-boot-lpm.service")
+    put(aleph_src / "packaging/aleph2.service",
+        pw_payload / "usr/lib/systemd/system/aleph2.service")
+
+    # User units & D-Bus session activation (zero overhead unless configured/requested).
+    weather_src = source / "services/weather/weatherd"
+    put(weather_src / "packaging/weatherd.service",
+        pw_payload / "usr/lib/systemd/user/weatherd.service")
+    put(weather_src / "packaging/org.denialwm.Weather.service",
+        pw_payload / "usr/share/dbus-1/services/org.denialwm.Weather.service")
+    vwall_src = source / "services/wallpaper/video-wallpaper"
+    put(vwall_src / "systemd/video-wallpaper.service",
+        pw_payload / "usr/lib/systemd/user/video-wallpaper.service")
+    symlink("../video-wallpaper.service",
+            pw_payload / "usr/lib/systemd/user/graphical-session.target.wants/video-wallpaper.service")
+    push_src = source / "services/push/pushd"
+    put(push_src / "packaging/phonewave-pushd.service",
+        pw_payload / "usr/lib/systemd/user/phonewave-pushd.service")
+    put(push_src / "packaging/org.denialwm.Push.service",
+        pw_payload / "usr/share/dbus-1/services/org.denialwm.Push.service")
+    put(push_src / "packaging/org.unifiedpush.Distributor.phonewave.service",
+        pw_payload / "usr/share/dbus-1/services/org.unifiedpush.Distributor.phonewave.service")
+
+    # wallpaper-depth pinned model table & licenses (weights fetched on demand).
+    wdepth_src = source / "services/wallpaper/wallpaper-depth"
+    put(wdepth_src / "models.txt", pw_payload / "usr/share/wallpaper-depth/models.txt")
+    for lic in sorted((wdepth_src / "licenses").glob("*.txt")):
+        put(lic, pw_payload / "usr/share/licenses/piano-phonewave" / lic.name)
     put(bat_src / "LICENSE", pw_payload / "usr/share/licenses/piano-phonewave/LICENSE")
-    package("piano-phonewave", pw_payload, output, version="0.1.0", release="1",
-            requires=("ffmpeg-piano", "mesa-libEGL", "mesa-libgbm"),
-            license_expression="MIT")
+
+    package("piano-phonewave", pw_payload, output, version="0.1.0", release="2",
+            requires=("ffmpeg-piano", "mesa-libEGL", "mesa-libgbm",
+                      "libbpf", "elfutils-libelf", "zlib-ng-compat", "curl"),
+            license_expression="MIT AND Apache-2.0 AND GPL-2.0-only")
+    pw_binaries = (
+        "screen-record", "battery-statsd", "battery-stats",
+        "ufs-boot-lpm", "aleph2", "weatherd", "video-wallpaper",
+        "phonewave-pushd", "wallpaper-depth", "piano-wallpaper-depth-fetch",
+    )
     proofs["phonewave"] = {
         "commit": pin["commit"],
-        "binaries": {name: sha256(pw_build / "release" / name)
-                     for name in ("screen-record", "battery-statsd", "battery-stats")},
+        "binaries": {name: sha256(pw_payload / "usr/bin" / name) for name in pw_binaries},
     }
     for name, proof in proofs.items():
         proof["device_tested"] = False

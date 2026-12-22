@@ -1,0 +1,69 @@
+#!/bin/sh
+# Download, SHA-256 verify, and float16-quantize the pinned ONNX models used
+# by wallpaper-depth (from denialwm/phonewave) into /usr/share/wallpaper-depth/models.
+set -eu
+
+MODELS_TXT="${WALLPAPER_DEPTH_MODELS_TXT:-/usr/share/wallpaper-depth/models.txt}"
+DEST_DIR="${WALLPAPER_DEPTH_MODELS_DIR:-/usr/share/wallpaper-depth/models}"
+FORCE=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --force) FORCE=1; shift ;;
+        -h|--help)
+            cat <<'USAGE'
+Usage: piano-wallpaper-depth-fetch [--force]
+
+Downloads the SHA-256 pinned BiRefNet_lite and Depth Anything V2 Small ONNX
+models listed in /usr/share/wallpaper-depth/models.txt, verifies their digests,
+and stores float16-quantized copies in /usr/share/wallpaper-depth/models/.
+USAGE
+            exit 0
+            ;;
+        *)
+            echo "piano-wallpaper-depth-fetch: unknown option: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ ! -f "$MODELS_TXT" ]; then
+    echo "piano-wallpaper-depth-fetch: missing $MODELS_TXT" >&2
+    exit 1
+fi
+
+if ! command -v wallpaper-depth >/dev/null 2>&1; then
+    echo "piano-wallpaper-depth-fetch: wallpaper-depth not found in PATH" >&2
+    exit 1
+fi
+
+if [ "$(id -u)" -ne 0 ] && [ ! -w "$DEST_DIR" ]; then
+    echo "piano-wallpaper-depth-fetch: run with sudo to write $DEST_DIR" >&2
+    exit 1
+fi
+
+mkdir -p "$DEST_DIR"
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/wallpaper-depth-fetch.XXXXXX")"
+trap 'rm -rf "$WORKDIR"' EXIT INT TERM
+
+while read -r name expected url _rest; do
+    case "$name" in
+        ""|\#*) continue ;;
+    esac
+    target="$DEST_DIR/$name"
+    if [ "$FORCE" -eq 0 ] && [ -s "$target" ]; then
+        echo "Already present: $target (use --force to re-download)"
+        continue
+    fi
+    raw="$WORKDIR/$name"
+    echo "Downloading $name ..."
+    curl -fL --retry 3 --progress-bar -o "$raw.part" "$url"
+    printf '%s  %s\n' "$expected" "$raw.part" | sha256sum -c --quiet
+    mv "$raw.part" "$raw"
+    echo "Quantizing $name to float16 ..."
+    wallpaper-depth half "$raw" "$WORKDIR/$name.f16"
+    install -Dm0644 "$WORKDIR/$name.f16" "$target"
+    rm -f "$raw" "$WORKDIR/$name.f16"
+done < "$MODELS_TXT"
+
+echo "Done: wallpaper-depth models ready in $DEST_DIR"

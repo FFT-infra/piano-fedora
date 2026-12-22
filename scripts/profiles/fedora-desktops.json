@@ -11,8 +11,10 @@
       "gnome-control-center",
       "dconf",
       "pipewire",
+      "pipewire-pulseaudio",
       "pipewire-utils",
       "wireplumber",
+      "upower",
       "iio-sensor-proxy",
       "fprintd",
       "fprintd-pam",
@@ -55,6 +57,7 @@
       "dolphin",
       "konsole",
       "pipewire",
+      "pipewire-pulseaudio",
       "pipewire-utils",
       "wireplumber",
       "iio-sensor-proxy",
@@ -120,8 +123,10 @@
       "mesa-piano-libGL",
       "mesa-piano-libEGL",
       "pipewire",
+      "pipewire-pulseaudio",
       "pipewire-utils",
       "wireplumber",
+      "upower",
       "iio-sensor-proxy"
     ],
     "repos": [],
@@ -169,8 +174,10 @@
       "mesa-piano-libGL",
       "mesa-piano-libEGL",
       "pipewire",
+      "pipewire-pulseaudio",
       "pipewire-utils",
       "wireplumber",
+      "upower",
       "iio-sensor-proxy"
     ],
     "repos": [
@@ -225,7 +232,10 @@
       "mesa-piano-libGL",
       "mesa-piano-libEGL",
       "pipewire",
-      "wireplumber"
+      "pipewire-pulseaudio",
+      "pipewire-utils",
+      "wireplumber",
+      "upower"
     ],
     "repos": [
       {
@@ -244,7 +254,7 @@
     "display_manager": {
       "unit": "greetd.service",
       "package": "greetd",
-      "autologin": {"kind": "greetd-config", "command": "env DENIAL_RENDER_DEVICE=/dev/dri/by-path/platform-3d00000.gpu-render DENIAL_SHELL_PROFILE=mobile denial-session --start-locked"}
+      "autologin": {"kind": "greetd-config", "command": "env DENIAL_RENDER_DEVICE=/dev/dri/by-path/platform-3d00000.gpu-render DENIAL_CPU_PLACEMENT=1 DENIAL_UI_CPU_MIN=1024 DENIAL_RENDER_AHEAD=1 denial-session"}
     },
     "session": {
       "desktop_names": ["Denial"],
@@ -254,8 +264,8 @@
     },
     "power_policy": {
       "kind": "logind-only",
-      "power_key": "suspend",
-      "long_press": "poweroff",
+      "power_key": "ignore",
+      "long_press": "ignore",
       "lid_switch": "suspend"
     }
   },

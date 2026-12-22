@@ -221,6 +221,7 @@ def check_login_power_policy_follows_the_profile():
     覆盖，否则 denial/niri/hyprland/server 上电源键和合盖依然没人处理。
     """
     package = ROOT / "packages" / "piano-fedora-configs"
+    niri = finalizer.piano_desktop.load("niri", "44")
     denial = finalizer.piano_desktop.load("denial", "44")
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -232,21 +233,29 @@ def check_login_power_policy_follows_the_profile():
         wants.mkdir(parents=True, exist_ok=True)
         for unit in POWER_HELPER_UNITS:
             (wants / unit).symlink_to("/usr/lib/systemd/user/" + unit)
-        written = finalizer.stage_login_power(root, denial)
+        written = finalizer.stage_login_power(root, niri)
         assert written == [finalizer.piano_desktop.LOGIND_DROPIN], written
         assert written[0].rsplit("/", 1)[-1] > "piano.conf", written
         text = (root / written[0]).read_text()
         assert "HandlePowerKey=suspend" in text, text
         assert "HandlePowerKeyLongPress=poweroff" in text, text
-        finalizer.verify_power_overlay(root, denial)
+        finalizer.verify_power_overlay(root, niri)
         (root / written[0]).write_text("[Login]\nHandlePowerKey=ignore\n")
         try:
-            finalizer.verify_power_overlay(root, denial)
+            finalizer.verify_power_overlay(root, niri)
         except ValueError:
             pass
         else:
             raise AssertionError(
                 "a logind drop-in that still ignores the power key was accepted")
+        # Denial 由合成器通过 handle-power-key 抑制锁接管电源键，只让 logind 管合盖。
+        written_denial = finalizer.stage_login_power(root, denial)
+        assert written_denial == [finalizer.piano_desktop.LOGIND_DROPIN], written_denial
+        denial_text = (root / written_denial[0]).read_text()
+        assert "HandlePowerKey=ignore" in denial_text, denial_text
+        assert "HandlePowerKeyLongPress=ignore" in denial_text, denial_text
+        assert "HandleLidSwitch=suspend" in denial_text, denial_text
+        finalizer.verify_power_overlay(root, denial)
     for desktop in ("gnome", "kde"):
         with tempfile.TemporaryDirectory() as temporary:
             context = finalizer.piano_desktop.load(desktop, "44")
