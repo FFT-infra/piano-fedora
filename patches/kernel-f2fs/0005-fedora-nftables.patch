@@ -1,8 +1,8 @@
 diff --git a/tools/build_piano_full_kernel.py b/tools/build_piano_full_kernel.py
-index b2b00d2..88ed412 100644
+index 16527b2..3396353 100644
 --- a/tools/build_piano_full_kernel.py
 +++ b/tools/build_piano_full_kernel.py
-@@ -129,6 +129,24 @@ F2FS_OVERRIDES={'CONFIG_F2FS_FS':'y','CONFIG_F2FS_FS_XATTR':'y',
+@@ -130,6 +130,24 @@ F2FS_OVERRIDES={'CONFIG_F2FS_FS':'y','CONFIG_F2FS_FS_XATTR':'y',
  FEDORA_OVERRIDES={'CONFIG_SECURITY_NETWORK':'y','CONFIG_SECURITY_SELINUX':'y',
                    'CONFIG_LSM':'"selinux"','CONFIG_PSI':'y',
                    'CONFIG_WIREGUARD':'m','CONFIG_USB_UAS':'m'}

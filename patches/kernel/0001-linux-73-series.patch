@@ -1,5 +1,5 @@
 diff --git a/config/release.json b/config/release.json
-index a0bf94e..4e645b4 100644
+index cfdd10e..e4fb550 100644
 --- a/config/release.json
 +++ b/config/release.json
 @@ -29,7 +29,7 @@

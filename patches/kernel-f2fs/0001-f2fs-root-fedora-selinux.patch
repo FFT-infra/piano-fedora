@@ -20,7 +20,7 @@ index 0000000..c67b580
 +# CONFIG_F2FS_CHECK_FS is not set
 +# CONFIG_F2FS_FS_COMPRESSION is not set
 diff --git a/tools/build_piano_full_kernel.py b/tools/build_piano_full_kernel.py
-index 91c2736..b2b00d2 100644
+index d1a8a09..16527b2 100644
 --- a/tools/build_piano_full_kernel.py
 +++ b/tools/build_piano_full_kernel.py
 @@ -42,7 +42,7 @@ REQUIRED={
@@ -32,7 +32,7 @@ index 91c2736..b2b00d2 100644
   'QCOM_INLINE_CRYPTO_ENGINE':'m',
   'EXFAT_FS':'y','NTFS3_FS':'y','NTFS3_LZX_XPRESS':'y','NLS_UTF8':'y',
   'USB_CONFIGFS_NCM':'y','DEVTMPFS':'y','DEVTMPFS_MOUNT':'y','UNIX':'y','TMPFS':'y',
-@@ -123,8 +123,14 @@ PLATFORM_OVERRIDES.update({key: 'y' for key in (
+@@ -124,8 +124,14 @@ PLATFORM_OVERRIDES.update({key: 'y' for key in (
      'CONFIG_FS_ENCRYPTION', 'CONFIG_FS_ENCRYPTION_INLINE_CRYPT',
      'CONFIG_NETFILTER_XTABLES_LEGACY', 'CONFIG_DEBUG_INFO_BTF', 'CONFIG_DEBUG_INFO_BTF_MODULES')})
  PLATFORM_OVERRIDES['CONFIG_DEBUG_INFO_REDUCED']='n'
@@ -48,7 +48,7 @@ index 91c2736..b2b00d2 100644
  
  
  def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
-@@ -233,7 +239,7 @@ def command_line(root_policy):
+@@ -234,7 +240,7 @@ def command_line(root_policy):
  
  def module_overrides(fragment,kind='bluetooth'):
      lines=[line.strip()for line in fragment.splitlines()if line.strip()and not line.lstrip().startswith('#')]
@@ -57,7 +57,7 @@ index 91c2736..b2b00d2 100644
      if kind=='gamepad':expected=GAMEPAD_OVERRIDES
      if expected is None or len(lines)!=len(expected) or set(lines)!={key+'='+value for key,value in expected.items()}:raise ValueError('Unexpected '+kind+' configuration fragment')
      return dict(expected)
-@@ -243,6 +249,8 @@ def validate_module_overrides(values):
+@@ -244,6 +250,8 @@ def validate_module_overrides(values):
      if any(key not in ALLOWED_OVERRIDES or value!=ALLOWED_OVERRIDES[key]for key,value in values.items()):raise ValueError('Unknown product kernel configuration override')
      flash=set(values)&set(FLASH_OVERRIDES)
      if flash and flash!=set(FLASH_OVERRIDES):raise ValueError('Flash requires all four reviewed options')
@@ -66,7 +66,7 @@ index 91c2736..b2b00d2 100644
      return values
  
  
-@@ -382,6 +390,7 @@ def main():
+@@ -383,6 +391,7 @@ def main():
      parser.add_argument('--rebuild',action='store_true',help='Replace generated candidate artifacts with an incremental build')
      parser.add_argument('--pm-debug',action='store_true',
                          help='Enable kernel PM stage tests for suspend diagnostics; disabled in normal builds')
@@ -74,7 +74,7 @@ index 91c2736..b2b00d2 100644
      args=parser.parse_args()
      if args.jobs<1:raise SystemExit('Use at least one kernel build job')
      work,out,artifacts=(path.resolve()for path in (args.worktree,args.build_dir,args.artifacts));commit=args.commit
-@@ -398,6 +407,7 @@ def main():
+@@ -399,6 +408,7 @@ def main():
      userspace_security=ROOT/'linux/configs/piano-userspace-security.config'
      sleep=ROOT/'linux/configs/piano-sleep.config'
      filesystem=ROOT/'linux/configs/piano-filesystem.config'
@@ -82,7 +82,7 @@ index 91c2736..b2b00d2 100644
      gamepad=ROOT/'linux/configs/piano-gamepad.config'
      modules={**module_overrides(bluetooth.read_text()),**module_overrides(filesystem.read_text(),'filesystem'),
               **module_overrides(gamepad.read_text(),'gamepad'),
-@@ -407,7 +417,10 @@ def main():
+@@ -408,7 +418,10 @@ def main():
               **module_overrides(early_cpucp.read_text(),'early-cpucp'),
               **module_overrides(userspace_security.read_text(),'userspace-security'),
               **module_overrides(sleep.read_text(),'sleep'),
@@ -94,7 +94,7 @@ index 91c2736..b2b00d2 100644
      if args.pm_debug:
          modules.update(PM_DEBUG_OVERRIDES)
      policy=kernel_policy_identity()
-@@ -426,7 +439,7 @@ def main():
+@@ -427,7 +440,7 @@ def main():
      source_base=verify_source(work,commit)
      tree=text(['git','rev-parse','HEAD^{tree}'],work)
      compiler_checkout(work,compiler,commit,tree)

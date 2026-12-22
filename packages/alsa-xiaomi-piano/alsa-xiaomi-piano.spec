@@ -2,7 +2,7 @@
 
 Name:           alsa-xiaomi-piano
 Version:        0.1.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        ALSA UCM2 audio configuration for Xiaomi Pad 8 Pro (piano)
 License:        BSD-3-Clause
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -40,6 +40,11 @@ cp -a usr %{buildroot}/
 "%{_datadir}/alsa/ucm2/conf.d/sm8750/Xiaomi Pad 8 Pro.conf"
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-4
+- HiFi.conf 跟到 SunUEFI 216a9635：检测到 FourSemi 扬声器保护（spk-prot:foursemi）时
+  自动将四路功放默认增益设为原厂保护档 243（无保护时保持 235）；双侧边麦克风路由至
+  VA DEC0+DEC1（DMIC0+DMIC2）开启 2 声道立体声录音与原厂降噪
+
 * Sun Nov 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-3
 - HiFi.conf 跟到 SunUEFI edcf272：扬声器在 DAP 可用时走 MultiMedia4 立体声
   PCM，不可用时回到 MultiMedia1 四声道；四条功放默认值改成原厂的 235

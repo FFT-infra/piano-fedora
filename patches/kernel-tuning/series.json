@@ -2,7 +2,7 @@
   "schema_version": 1,
   "target": "sunuefi",
   "base": {
-    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
+    "sunuefi_commit": "216a96351e8f22ed7a0e948fced6db9687151491"
   },
   "note": "启用 CONFIG_SCHED_CLASS_EXT=y 与 CONFIG_FUNCTION_TRACER=y（供 phonewave/aleph2 等帧感知 BPF 调度器及 ARM64 BPF trampoline）以及 CONFIG_NTSYNC=m（供 ARM64 Wine/Proton/Steam）。",
   "patches": [
@@ -10,8 +10,8 @@
       "file": "0001-sched-ext-and-ntsync.patch",
       "summary": "在 Fedora 内核策略中启用 CONFIG_SCHED_CLASS_EXT=y、CONFIG_FUNCTION_TRACER=y 与 CONFIG_NTSYNC=m",
       "targets": {
-        "linux/configs/piano-platform.config": "007b67a37629bff36b914d637117357fa5914bdc2efa6746b7ab468a935f7e4e",
-        "tools/build_piano_full_kernel.py": "2f224d0b51db7120297eb5b133bf139caa1a8705565a522709d5c39da33641fe"
+        "linux/configs/piano-platform.config": "8bb8f2d8f4c56cd84fa39b0808ab11e17d23f387a150f6b91e4f30247534eb9f",
+        "tools/build_piano_full_kernel.py": "299471dad1fad6e163e7918b2d6b0f32f4c5b4bcbe018b068f9085f32156684c"
       },
       "creates": []
     }
