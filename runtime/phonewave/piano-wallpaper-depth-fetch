@@ -5,6 +5,7 @@ set -eu
 
 MODELS_TXT="${WALLPAPER_DEPTH_MODELS_TXT:-/usr/share/wallpaper-depth/models.txt}"
 DEST_DIR="${WALLPAPER_DEPTH_MODELS_DIR:-/usr/share/wallpaper-depth/models}"
+HF_ENDPOINT="${HF_ENDPOINT:-https://huggingface.co}"
 FORCE=0
 
 while [ $# -gt 0 ]; do
@@ -56,8 +57,15 @@ while read -r name expected url _rest; do
         continue
     fi
     raw="$WORKDIR/$name"
+    fetch_url="$url"
+    if [ "$HF_ENDPOINT" != "https://huggingface.co" ]; then
+        base="${HF_ENDPOINT%/}"
+        case "$fetch_url" in
+            https://huggingface.co/*) fetch_url="$base/${fetch_url#https://huggingface.co/}" ;;
+        esac
+    fi
     echo "Downloading $name ..."
-    curl -fL --retry 3 --progress-bar -o "$raw.part" "$url"
+    curl -fL --retry 3 --progress-bar -o "$raw.part" "$fetch_url"
     printf '%s  %s\n' "$expected" "$raw.part" | sha256sum -c --quiet
     mv "$raw.part" "$raw"
     echo "Quantizing $name to float16 ..."

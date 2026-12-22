@@ -62,6 +62,7 @@ def main():
     # 开机报一条 not found。SND 是模块，它也只能是模块。
     assert policy.get("CONFIG_SND_SEQUENCER") == "m", "ALSA sequencer must ship as a module"
     assert policy.get("CONFIG_SCHED_CLASS_EXT") == "y", "sched_ext must be built in for BPF schedulers"
+    assert policy.get("CONFIG_FUNCTION_TRACER") == "y", "FUNCTION_TRACER must be built in for ARM64 BPF trampolines"
     assert policy.get("CONFIG_NTSYNC") == "m", "NTSYNC must ship as a module for ARM64 Wine/Steam"
     missing = {symbol for symbol in declared if symbol not in policy and symbol not in platform}
     assert not missing, "Fedora nftables kernel options missing: " + repr(sorted(missing))
