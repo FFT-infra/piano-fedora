@@ -39,9 +39,16 @@ with tempfile.TemporaryDirectory() as tmp:
         binaries={Path(n).name: m.sha256(root / n) for n in paths["librevm"]})
     extras["phonewave"].update(
         binaries={Path(n).name: m.sha256(root / n) for n in paths["phonewave"]})
-    relative = "usr/lib/tmpfiles.d/piano-crosvm.conf"
-    (root / relative).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / "runtime/crosvm/piano-crosvm.conf", root / relative)
+    static_configs = (
+        ("usr/lib/tmpfiles.d/piano-crosvm.conf", ROOT / "runtime/crosvm/piano-crosvm.conf"),
+        ("usr/lib/udev/rules.d/80-piano-battery-stats.rules",
+         ROOT / "runtime/phonewave/80-piano-battery-stats.rules"),
+        ("usr/lib/systemd/system/battery-statsd.service.d/10-wait-battery.conf",
+         ROOT / "runtime/phonewave/battery-statsd-wait-battery.conf"),
+    )
+    for relative, src in static_configs:
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, root / relative)
     # sm8750-video-accel ships the driver and its msm alias; the runtime no
     # longer builds a second VA-API backend at the same path.
     dri = root / "usr/lib64/dri"
@@ -74,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bad = copy.deepcopy(proof)
     bad["extras"]["iris-vaapi"] = {"commit": lock["iris-vaapi"]["commit"]}
     reject(bad)
-    for name in [n for items in paths.values() for n in items] + [relative]:
+    for name in [n for items in paths.values() for n in items] + [rel for rel, _ in static_configs]:
         p = root / name
         data = p.read_bytes()
         p.write_bytes(data + b"tampered")

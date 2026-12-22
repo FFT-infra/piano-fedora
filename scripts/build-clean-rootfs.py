@@ -676,11 +676,11 @@ def execute(plan_data):
         try:
             run_chroot(["systemctl", "enable", service])
         except subprocess.CalledProcessError:
-            # 显示管理器没有单元就是一台起不来的机器，不能和其它单元一样
-            # 静默吞掉；其余单元缺了由 finalize 的必装包与本次审计兜底。
+            # 显示管理器或档位声明的必需单元缺了会让对应桌面异常，不能静默吞掉；
+            # 其余通用单元缺了由 finalize 的必装包与本次审计兜底。
             if service in piano_desktop.enable_units(context):
                 raise RootfsError(
-                    f"cannot enable the {context['desktop']} display manager: {service}")
+                    f"cannot enable the {context['desktop']} profile unit: {service}")
             pass
 
     # 电源策略：GNOME 的 dconf 文件、KDE 的 powerdevilrc 与 60-piano-display.conf

@@ -8,7 +8,7 @@
 | `kde` | KDE Plasma | `plasma-login-manager` | kconfig（`powerdevilrc`） | KWin（`qt6-qtsensors`） | ✅ 已登录桌面，旋转实机验证通过 |
 | `niri` | niri | greetd `[initial_session]` | logind：短按挂起，长按关机 | 手动设置 `transform` | ⚠️ 桌面可用，无自动旋转 |
 | `hyprland` | Hyprland（第三方 COPR） | greetd `[initial_session]` | logind：短按挂起，长按关机 | 手动执行 `hyprctl` | ⚠️ 桌面可用，无自动旋转 |
-| `denial` | Denial（第三方 DNF 源） | greetd `[initial_session]`（默认 `desktop` 壳） | Denial 原生接管电源键（短按息屏，长按弹电源菜单）；logind 合盖挂起 | `iio-sensor-proxy`（0.7.6+ 已接入，实机未测物理旋转） | ⚠️ 会话可拉起，验证范围见[已知问题](known-issues.md#denial-桌面) |
+| `denial` | Denial（第三方 DNF 源） | greetd `[initial_session]`（默认 `desktop` 壳，默认启用 `aleph2` 帧感知调度器） | Denial 原生接管电源键（短按息屏，长按弹电源菜单）；logind 合盖挂起 | `iio-sensor-proxy`（0.7.6+ 已接入，实机未测物理旋转） | ⚠️ 会话可拉起，验证范围见[已知问题](known-issues.md#denial-桌面) |
 | `server` | 无 | 无 | logind：短按挂起，长按关机 | 无 | 仅用于内部装配测试，不进 Release |
 
 ## 登录方式
