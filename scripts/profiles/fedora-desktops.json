@@ -267,7 +267,8 @@
       "power_key": "ignore",
       "long_press": "ignore",
       "lid_switch": "suspend"
-    }
+    },
+    "enable_units": ["aleph2.service"]
   },
   "server": {
     "label": "Server (no desktop)",

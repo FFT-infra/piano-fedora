@@ -136,6 +136,16 @@ def _require(profile, desktop):
             if not repo.get("gpgkey_sha256"):
                 raise DesktopError(
                     f"desktop {desktop!r} persistent repo {repo.get('id')!r} needs gpgkey_sha256")
+    extra_units = profile.get("enable_units")
+    if extra_units is not None:
+        if not isinstance(extra_units, list):
+            raise DesktopError(f"desktop {desktop!r} enable_units must be a list")
+        for unit in extra_units:
+            if (not isinstance(unit, str)
+                    or not unit.endswith((".service", ".timer", ".socket"))
+                    or "/" in unit or ".." in unit):
+                raise DesktopError(
+                    f"desktop {desktop!r} enable_units entry is invalid: {unit!r}")
     # 不可构建的档位（denial 坑位）显式写 null，不能是一个看起来能用的空列表。
     # server 档是合法的空列表：它只装 base_packages，没有桌面会话。
     if profile["buildable"] and profile["dnf_packages"] is None:
@@ -299,11 +309,15 @@ def _is_root_owned(path):
 
 
 def enable_units(context):
-    """桌面档负责启用的 systemd 单元。"""
+    """桌面档负责启用的 systemd 单元（显示管理器 + 档位自带伴随服务）。"""
+    units = []
     manager = context["profile"]["display_manager"]
-    if manager is None:
-        return []
-    return [manager["unit"]]
+    if manager is not None:
+        units.append(manager["unit"])
+    for unit in context["profile"].get("enable_units") or []:
+        if unit not in units:
+            units.append(unit)
+    return units
 
 
 def required_packages(context):
@@ -700,7 +714,7 @@ def validate_against_rootfs(root, context, *, require_enabled=True):
     if require_enabled:
         for unit in enable_units(context):
             want(_unit_enabled(root, unit),
-                 f"display manager unit enabled: {unit}")
+                 f"profile unit enabled: {unit}")
 
     if problems:
         raise DesktopError(

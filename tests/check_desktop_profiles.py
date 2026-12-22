@@ -70,6 +70,8 @@ def check_schema_is_enforced():
          "user_config source is missing"),
         (lambda row: row.update(environment={"lower-case": "x"}),
          "environment entry is invalid"),
+        (lambda row: row.update(enable_units=["../bad.service"]),
+         "enable_units entry is invalid"),
     ]
     try:
         for mutate, message in cases:
@@ -658,9 +660,13 @@ def check_greetd_desktops_stage_a_config_toml():
         default_section = text.split("[default_session]", 1)[1]
         assert 'user = "greetd"' in default_section, (desktop, text)
         assert 'user = "greeter"' not in text, (desktop, text)
-        # 单元启用指向 greetd。显示管理器不再挂 piano-display 依赖：那个单元
-        # 已随上游的标准 modalias 架构删除，挂上去只会让桌面起不来。
-        assert piano_desktop.enable_units(context) == ["greetd.service"], desktop
+        # 单元启用指向 greetd（denial 档额外默认启用 phonewave 的 aleph2
+        # sched_ext 帧感知调度器）。显示管理器不再挂 piano-display 依赖：
+        # 那个单元已随上游的标准 modalias 架构删除，挂上去只会让桌面起不来。
+        expected_units = (["greetd.service", "aleph2.service"]
+                          if desktop == "denial" else ["greetd.service"])
+        assert piano_desktop.enable_units(context) == expected_units, (
+            desktop, piano_desktop.enable_units(context))
 
 
 def check_greetd_validation_checks_the_session_command():
