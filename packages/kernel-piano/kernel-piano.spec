@@ -27,7 +27,7 @@
 
 Name:           kernel-piano
 Version:        7.3.10
-Release:        2.%{DEVICE_NAME}%{?dist}
+Release:        3.%{DEVICE_NAME}%{?dist}
 Summary:        Mainline Linux kernel with hardware fixes for Xiaomi Pad 8 Pro (piano)
 License:        GPL-2.0-only
 URL:            https://github.com/blu-sharky/linux-piano
@@ -163,6 +163,12 @@ depmod -a "$RELEASE" || exit 1
 /usr/lib/piano/piano-kernel-esp-update --release "$RELEASE" --manifest "$MANIFEST" || exit 1
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 7.3.10-3.piano
+- piano-kernel-esp-update 写完新启动项后原子更新 /loader/loader.conf 的 default 行：
+  SunUEFI 不支持 SetVariableRT（efivarfs 只读），缺 default 行时 systemd-boot 按版本
+  号排序，同主版本只差 git 短哈希的内核（如 g6a79f5209e09 vs g403ec13d3d3a）会把
+  新内核排在旧内核后面导致重启仍进旧内核
+
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 7.3.10-2.piano
 - nt36532e 内核触控驱动合入 5 级自适应定点滤波、连续尾域质心、匈牙利多指追踪、
   掌压锁存衰减、1 帧落指消抖、260/180 双阈值迟滞与动态逐屏电极校准加载，

@@ -56,6 +56,7 @@ from piano_artifacts import inspect_installed_kernel, sha256  # noqa: E402
 DEFAULT_ESP = Path(os.environ.get("PIANO_ESP_DIR", "/boot/efi"))
 # 上游 package_release.py 的两种布局。
 BLS_PAYLOAD = "linux"
+LOADER_CONF = "loader/loader.conf"
 ENTRY_DIR = "loader/entries"
 ENTRY_PREFIX = "linux-"
 UKI_PAYLOAD = "EFI/Linux"
@@ -180,8 +181,71 @@ def uki_target(esp, release):
     return esp / SINGLE_UKI
 
 
+def read_loader_default(esp):
+    """读 /loader/loader.conf 里的 default 项；不存在或未设时返回 None。"""
+    path = esp / LOADER_CONF
+    if not path.is_file():
+        return None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        if parts[0] == "default" and len(parts) == 2:
+            return parts[1].strip()
+    return None
+
+
+def render_loader_conf(existing, entry_id):
+    """保留既有配置与注释，把 default 指向刚装上的启动项。
+
+    SunUEFI 不支持 SetVariableRT，Linux 侧 efivarfs 只读，`bootctl set-default`
+    写不进去。没有 default 行时 systemd-boot 按版本号排序选默认，同主版本下只差
+    git 短哈希的两个内核（例如 g403ec13d3d3a 与 g6a79f5209e09）在版本排序里
+    数字段长短随机，新装内核会排在旧内核后面，重启继续进旧内核。
+    """
+    desired = f"default {entry_id}"
+    lines = []
+    replaced = False
+    for raw in existing.splitlines():
+        stripped = raw.strip()
+        if stripped and not stripped.startswith("#"):
+            parts = stripped.split(None, 1)
+            if parts[0] == "default":
+                if not replaced:
+                    lines.append(desired)
+                    replaced = True
+                continue
+        lines.append(raw)
+    if not replaced:
+        lines.append(desired)
+    return "\n".join(lines) + "\n"
+
+
+def update_loader_default(esp, entry_id, dry_run, record):
+    """把 /loader/loader.conf 的 default 原子更新为 entry_id。"""
+    path = esp / LOADER_CONF
+    existing = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    rendered = render_loader_conf(existing, entry_id)
+    changed = not path.is_file() or existing != rendered
+    record["default"] = entry_id
+    record.setdefault("changed", {})["default"] = changed
+    if not changed or dry_run:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staged = path.with_name("." + path.name + ".new")
+    try:
+        staged.write_text(rendered, encoding="utf-8")
+        fsync_path(staged)
+        os.replace(staged, path)
+        fsync_directory(path.parent)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def current_boot(esp):
     """返回 (布局, 现有启动项, 条目字段)，以 ESP 上实际存在的为准。"""
+    default_id = read_loader_default(esp)
     entries = sorted((esp / ENTRY_DIR).glob(ENTRY_PREFIX + "*.conf"))
     usable = []
     for entry in entries:
@@ -190,6 +254,10 @@ def current_boot(esp):
                 and esp_relative(esp, fields.get("devicetree", "")).is_file()):
             usable.append((entry.stat().st_mtime, entry.name, entry, fields))
     if usable:
+        if default_id:
+            for _, name, entry, fields in usable:
+                if name == default_id:
+                    return "bls", entry, fields
         _, _, entry, fields = max(usable)
         return "bls", entry, fields
     # 没有 systemd-boot 时只有固件固定的那个文件算启动项。同目录里别的 UKI
@@ -200,6 +268,10 @@ def current_boot(esp):
             return "uki", fixed, {}
     ukis = sorted((esp / UKI_PAYLOAD).glob("*.efi"))
     if ukis:
+        if default_id:
+            for uki in ukis:
+                if uki.name == default_id:
+                    return "uki", uki, {}
         return "uki", max(ukis, key=lambda p: (p.stat().st_mtime, p.name)), {}
     raise EspUpdateError(
         f"no boot entry or UKI under {esp}; this is not a bootable piano install")
@@ -361,6 +433,7 @@ def update_bls(esp, fields, image, initramfs, dtb, release, dry_run, record, run
         for name, source in payload.items():
             record["payload"]["files"][name] = {"sha256": sha256(source),
                                                 "bytes": source.stat().st_size}
+        update_loader_default(esp, entry_path.name, dry_run, record)
         retain_history(esp, "bls", release, fields.get("version"), dry_run, record, running)
         return record
     needed = sum(payload[name].stat().st_size for name in stale)
@@ -369,6 +442,7 @@ def update_bls(esp, fields, image, initramfs, dtb, release, dry_run, record, run
             f"ESP has {free_bytes(esp)} bytes free, the update needs {needed}")
     if dry_run:
         record["dry_run"] = True
+        update_loader_default(esp, entry_path.name, dry_run, record)
         retain_history(esp, "bls", release, fields.get("version"), dry_run, record, running)
         return record
     if target_dir.is_dir():
@@ -392,6 +466,7 @@ def update_bls(esp, fields, image, initramfs, dtb, release, dry_run, record, run
     fsync_path(entry_staged)
     os.replace(entry_staged, entry_path)
     fsync_directory(entry_path.parent)
+    update_loader_default(esp, entry_path.name, dry_run, record)
     for name, source in payload.items():
         record["payload"]["files"][name] = {"sha256": sha256(target_dir / name),
                                             "bytes": source.stat().st_size}
@@ -426,6 +501,7 @@ def update_uki(esp, current, image, initramfs, dtb, release, dry_run, record, ru
             if dry_run:
                 record["dry_run"] = True
             if target != esp / SINGLE_UKI:
+                update_loader_default(esp, target.name, dry_run, record)
                 previous = (current.name[len(UKI_PREFIX):-len(".efi")]
                             if current.name.startswith(UKI_PREFIX) else None)
                 retain_history(esp, "uki", release, previous, dry_run, record, running)
@@ -439,6 +515,7 @@ def update_uki(esp, current, image, initramfs, dtb, release, dry_run, record, ru
         shutil.copyfile(built_uki, staged)
         replace_atomically(staged, target, target.with_name(target.name + ".bak"))
     if target != esp / SINGLE_UKI:
+        update_loader_default(esp, target.name, dry_run, record)
         previous = (current.name[len(UKI_PREFIX):-len(".efi")]
                     if current.name.startswith(UKI_PREFIX) else None)
         retain_history(esp, "uki", release, previous, dry_run, record, running)

@@ -658,12 +658,101 @@ def check_esp_layout(failures):
             failures.append("uki_target does not replace the firmware's fixed sunuefi.efi")
 
 
+def check_loader_default(failures):
+    """写完启动项后必须把 /loader/loader.conf 的 default 指向刚装上的条目。
+
+    实机教训（2026-12-22）：SunUEFI 不支持 SetVariableRT，efivarfs 只读，
+    bootctl set-default 写不进去；没有 default 行时 systemd-boot 按版本号排序，
+    同主版本下只差 git 短哈希的两个内核（g403ec13d3d3a vs g6a79f5209e09）在
+    版本排序里 403 > 6，新装内核排在旧内核后面，重启仍进旧内核。
+    """
+    updater = load_esp_update()
+    old_rel = "7.3.10-piano-sunuefi-cachy-optimize-b1797256480-g403ec13d3d3a"
+    new_rel = "7.3.10-piano-sunuefi-cachy-optimize-b1797256480-g6a79f5209e09"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        esp = Path(tmp) / "esp"
+        loader_conf = esp / "loader" / "loader.conf"
+        old_entry = bls_entry(esp, old_rel)
+        loader_conf.write_text("# keep comment\ntimeout 3\nconsole-mode keep\n", encoding="utf-8")
+        src = Path(tmp) / "src"
+        src.mkdir()
+        image = src / "image"; image.write_bytes(b"new-image")
+        initramfs = src / "initrd"; initramfs.write_bytes(b"new-initrd")
+        dtb = src / "dtb"; dtb.write_bytes(b"new-dtb")
+
+        # dry-run 不得改动 loader.conf。
+        dry = {"changed": {}}
+        updater.update_bls(esp, updater.read_entry(old_entry), image, initramfs, dtb,
+                           new_rel, True, dry, running=old_rel)
+        if loader_conf.read_text(encoding="utf-8") != "# keep comment\ntimeout 3\nconsole-mode keep\n":
+            failures.append("dry-run modified /loader/loader.conf")
+        if dry.get("default") != f"linux-{new_rel}.conf" or dry["changed"].get("default") is not True:
+            failures.append(f"dry-run did not report default update: {dry}")
+
+        # 真实写入：保留原配置并追加 default 指向新内核。
+        rec = {"changed": {}}
+        updater.update_bls(esp, updater.read_entry(old_entry), image, initramfs, dtb,
+                           new_rel, False, rec, running=old_rel)
+        expected = f"# keep comment\ntimeout 3\nconsole-mode keep\ndefault linux-{new_rel}.conf\n"
+        if loader_conf.read_text(encoding="utf-8") != expected:
+            failures.append(f"loader.conf after upgrade was {loader_conf.read_text()!r}")
+        if rec.get("default") != f"linux-{new_rel}.conf" or rec["changed"].get("default") is not True:
+            failures.append(f"upgrade did not record default update: {rec}")
+
+        # 再次运行同一版本：payload 与 default 均无变化。
+        again = {"changed": {}}
+        updater.update_bls(esp, updater.read_entry(esp / "loader/entries" / f"linux-{new_rel}.conf"),
+                           image, initramfs, dtb, new_rel, False, again, running=new_rel)
+        if again["changed"].get("payload") is not False or again["changed"].get("default") is not False:
+            failures.append(f"idempotent run reported changes: {again['changed']}")
+
+        # current_boot 优先认 loader.conf 指定的 default，而不是按字典序/mtime 猜。
+        layout, chosen, _ = updater.current_boot(esp)
+        if layout != "bls" or chosen.name != f"linux-{new_rel}.conf":
+            failures.append(f"current_boot ignored loader.conf default and picked {chosen}")
+
+        # 切回已存在于 ESP 的旧版本（降级场景）：payload 未变，但 default 必须切回去，
+        # 且把重复的 default 行收敛成一条。
+        loader_conf.write_text(
+            f"# keep comment\ndefault\tlinux-{new_rel}.conf\ntimeout 3\ndefault stale.conf\n",
+            encoding="utf-8")
+        old_img = esp / "linux" / old_rel / "linux"
+        old_rd = esp / "linux" / old_rel / "initrd"
+        old_dtb = esp / "linux" / old_rel / "board.dtb"
+        downgrade = {"changed": {}}
+        updater.update_bls(esp, updater.read_entry(esp / "loader/entries" / f"linux-{new_rel}.conf"),
+                           old_img, old_rd, old_dtb, old_rel, False, downgrade, running=new_rel)
+        if downgrade["changed"].get("payload") is not False or downgrade["changed"].get("default") is not True:
+            failures.append(f"downgrade default switch reported {downgrade['changed']}")
+        expected_down = f"# keep comment\ndefault linux-{old_rel}.conf\ntimeout 3\n"
+        if loader_conf.read_text(encoding="utf-8") != expected_down:
+            failures.append(f"loader.conf after downgrade was {loader_conf.read_text()!r}")
+
+        # loader.conf 写入失败时不留临时文件且原文件保持完整。
+        real_fsync = updater.fsync_path
+        updater.fsync_path = lambda _p: (_ for _ in ()).throw(OSError("disk full"))
+        try:
+            updater.update_loader_default(esp, f"linux-{new_rel}.conf", False, {"changed": {}})
+        except OSError:
+            pass
+        else:
+            failures.append("failed loader.conf fsync was not reported")
+        finally:
+            updater.fsync_path = real_fsync
+        if loader_conf.read_text(encoding="utf-8") != expected_down:
+            failures.append("failed loader.conf update corrupted the existing file")
+        if list((esp / "loader").glob(".*")):
+            failures.append("failed loader.conf update left a temporary file behind")
+
+
 def main():
     failures = []
     check_spec(failures)
     check_tools(failures)
     check_build_script(failures)
     check_esp_layout(failures)
+    check_loader_default(failures)
     check_packaged_dtb(failures)
     check_same_release_rewrite(failures)
     check_built_rpm(failures)
