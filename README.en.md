@@ -86,7 +86,7 @@ Full walkthrough and troubleshooting live in the [installation guide](docs/insta
 
 ### Switching between systems
 
-- **Linux to Android**: click "Return to Android" in the app launcher, or run `piano-next-boot android --reboot`.
+- **Linux to Android**: click "Return to Android" in the app launcher, or run `sunuefi-next-boot android --reboot` (compatibility alias `piano-next-boot` kept).
 - **Android to Linux**: switch via the "SunUEFI boot-assistant" KernelSU/SukiSU module, or press a volume key within 3 seconds at power-on.
 
 Once installed, `sudo dnf upgrade --refresh` updates the kernel and platform packages directly without reflashing; see [Upgrade guide](docs/upgrade.md).

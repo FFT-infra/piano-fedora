@@ -80,7 +80,7 @@
 
 ## 充电
 
-内核含 MCA 与 SC8541 直充驱动，实测连接 PD/MiPPS 充电器可握手进入 FFC 直充（sysfs 读数约 8.9V / 8.8A，未接外置功率计）。满电自动停充、高温降流保护与关机充电缺乏长期实测数据，不宣称 45W 极限快充；`piano-charge-monitor.service` 默认处于 disabled。
+内核含 MCA 与 SC8541 直充驱动（含 PPS 直充温控恢复与防电荷泵过流策略），实测连接 PD/MiPPS 充电器可握手进入 FFC 直充（sysfs 读数约 8.9 V / 8.8 A，未接外置功率计）；持久化充电上限与旁路停充由 `piano-charge-policy` 管理，功耗统计由 `battery-statsd` 负责。满电自动停充、高温降流保护与关机充电缺乏长期实测数据，不宣称 45 W 极限快充。
 
 ---
 

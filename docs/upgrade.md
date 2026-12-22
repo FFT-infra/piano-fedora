@@ -78,6 +78,6 @@ UEFI 固件位于活动槽合体 BOOT 内，不在 ESP 里，也不受 `dnf upgr
 
 双系统切换全部通过写活动槽合体 BOOT 末尾的请求页实现，不切换底层 A/B 槽，也不修改 GPT。
 
-1. **Linux 到 Android**：点击桌面应用菜单里的「返回 Android」，或运行 `piano-next-boot android --reboot`。
+1. **Linux 到 Android**：点击桌面应用菜单里的「返回 Android」，或运行 `sunuefi-next-boot android --reboot`（保留兼容别名 `piano-next-boot`）。
 2. **Android 到 Linux**：在 Android 侧「SunUEFI 引导助手」模块中选切换 Linux 并重启；若未安装模块，可在开机亮屏前 3 秒内按音量键进入 SunUEFI 菜单选择 Linux。
 3. **临时菜单**：每次开机前 3 秒按音量上/下键随时呼出启动项选择器，不按则按持久请求页默认引导。

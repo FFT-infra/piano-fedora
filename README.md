@@ -19,7 +19,7 @@
 
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| 显示与渲染 | ✅ | 3200×2136，默认 120 Hz，支持低分辨率缩放、144 Hz、10-bit 输出与 HDR10/BT.2020；Mesa 26.3.2 Turnip/Freedreno（Adreno 830）硬件加速，Fedora `kwin 6.8.4+` 已含退出 HDR 背光恢复（12-bit/FRC 未实现，见[HDR 说明](docs/known-issues.md#hdr)） |
+| 显示与渲染 | ✅ | 3200×2136，默认 120 Hz，支持低分辨率缩放、144 Hz、10-bit 输出与 HDR10/BT.2020；Mesa 26.3.2 Turnip/Freedreno（Adreno 830）硬件加速，Fedora `kwin 6.8.4+` 已含退出 HDR 背光恢复（12-bit/FRC 未实现，见 [HDR 说明](docs/known-issues.md#hdr)） |
 | 触屏 | ✅ | 内核直接上报标准多点触控，含 5 级自适应定点滤波、连续尾域质心与逐屏电极校准，点按、拖动、长按与手势约 144 Hz 可用（360 Hz 未实现）；用户态桥接保留作兜底 |
 | 官方键盘与触控板 | ✅ | 打字、触控板、键盘背光与睡眠恢复可用；GNOME 键盘背光热插拔刷新可选装 extras 中的 `gnome-settings-daemon-piano` |
 | 触控笔 | ✅ | Focus Pen Pro 在 120 Hz 下通过内核 evdev 上报坐标、压感与倾斜，保留磁吸、笔电量、充满停电与自动重新配对；侧键与手势范围见[手写笔](docs/known-issues.md#手写笔) |
@@ -86,7 +86,7 @@
 
 ### 双系统切换
 
-- **Linux 到 Android**：点击应用抽屉里的「返回 Android」，或执行 `piano-next-boot android --reboot`。
+- **Linux 到 Android**：点击应用抽屉里的「返回 Android」，或执行 `sunuefi-next-boot android --reboot`（保留兼容别名 `piano-next-boot`）。
 - **Android 到 Linux**：在 KernelSU/SukiSU 中使用「SunUEFI 引导助手」模块，或开机亮屏 3 秒内按音量键进入选择器。
 
 装好后通过 `sudo dnf upgrade --refresh` 即可直接升级内核与适配包，无需重刷镜像，详见[升级与回滚](docs/upgrade.md)。

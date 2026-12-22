@@ -28,7 +28,7 @@ PIANO_TEST_SUNUEFI=build/test-sources/sunuefi make test
 ```
 
 - `apply-patches.py --check` 在隔离副本中按序重放全部系列并比对 `targets` 与 `creates`，打印 `CHECKED` 为通过；排查单个失败时不要仅用 `--only`（缺少前置补丁会误报），按顺序手工 `git apply --check` 定位。
-- `make test` 通过 `scripts/run-checks.py` 自动运行所有 `tests/check_*.py`（可用 `--pattern <子串>` 或 `--timeout <秒>` 过滤和调整）；设置 `PIANO_TEST_SUNUEFI` 才不会跳过 `check_iris_source.py`、`check_bundle_overlays.py`、`check_installer.py` 等上游相关测试。其中 `tests/check_bundle_overlays.py` 用 `scripts/compose-board-dtb.py` 合成一份板级 DTB，核对上游 `config/release.json` 的每个 overlay 在结果里留下的节点，防止漏叠硬件 overlay。
+- `make test` 通过 `scripts/run-checks.py` 自动运行所有 `tests/check_*.py`（可用 `--pattern <子串>` 或 `--timeout <秒>` 过滤和调整）；设置 `PIANO_TEST_SUNUEFI` 才不会跳过 `check_iris_source.py`、`check_bundle_overlays.py`、`check_upstream_copies.py` 等上游相关测试。其中 `tests/check_bundle_overlays.py` 负责校验 Kbuild 板级 DTB 保留了关键硬件节点与温区绑定。
 
 ## CI 发布构建顺序
 
@@ -49,9 +49,8 @@ PIANO_TEST_SUNUEFI=build/test-sources/sunuefi make test
 
 决定跟进哪些上游变更见[上游跟踪](upstream.md)，更新 pin 时按以下顺序调整并全量校验：
 
-1. 更新 `sources.lock.json` commit（`sunuefi` 条目的 `tag` 一起改成新 release 的 tag），并同步 `patches/*/series.json` 的 `base.sunuefi_commit`（`tests/check_patches.py` 校验）与 `xiaomi-piano-firmware.spec` 的 `%global sunuefi_commit`（`tests/check_firmware_overlays.py` 校验）。
-2. 若上游改名或移动文件，同步修改对应补丁路径与 `series.json` `targets` 摘要，跑 `apply-patches.py --check` 确认干净。
-3. 若上游内核序列变动，按先上游序列、后自有补丁（整体后移）重排并重算每条 `tree` / `original_parent` / `original_commit` 及 `config/release.json` 末尾值；按同样分段边界重新导出 `patches/kernel/0001`-`0007` 累积 diff 并更新 `patches/kernel/series.json`。
-4. 若重排更改了内核补丁文件名，同步更新 `tests/check_iris_source.py` 中的 `EXPECTED` 列表。
-5. 上游 `config/release.json` 新增的 overlay 会自动合成进板级 DTB，在 `tests/check_bundle_overlays.py` 给它补一条断言。
-6. 运行上面的取源、补丁与 `PIANO_TEST_SUNUEFI=... make test` 三条门禁命令，全绿后提交。
+1. 更新 `sources.lock.json` 中对应条目的 `commit`（若该条目带 `tag` 则同步更新），并同步全部 `patches/*/series.json` 的 `base.sunuefi_commit`（`tests/check_patches.py` 校验）以及三份锁定 `%global sunuefi_commit` 的 spec（`xiaomi-piano-firmware.spec`、`piano-camera.spec`、`piano-fingerprint.spec`，分别由 `check_firmware_overlays.py`、`check_camera_package.py`、`check_fingerprint_package.py` 校验），同时按实际变化升对应包的 `Release`。
+2. 若上游改动了原样搬运文件（如 `HiFi.conf` 或调优 profile），同步更新本仓副本并通过 `tests/check_upstream_copies.py` 与 `tests/check_tuned_profiles.py`；若改动了补丁目标文件，重放补丁并更新对应 `series.json` 的 `targets` 摘要，跑 `apply-patches.py --check` 确认干净。
+3. 若上游 Linux 7.3 封存序列增删了补丁，顺延 `patches/kernel/0002` 追加的自有触控补丁编号，在上游源码树上完整重放并重算 `patches/linux/7.3/series.json` 的 `target_tree` / `original_target_commit` 及末条记录，再重新生成 `patches/kernel/0001` 与 `0002` 并更新 `patches/kernel/series.json`。
+4. 若重排更改了内核补丁文件名或新增了硬件 DTS 节点，同步复核 `tests/check_iris_source.py` 与 `tests/check_bundle_overlays.py`。
+5. 运行上面的取源、补丁与 `PIANO_TEST_SUNUEFI=... make test` 三条门禁命令，全绿后提交。

@@ -21,18 +21,20 @@ F2FS 镜像打包不走 `f2fs-tools` 的 `sload -P`（它会丢掉 xattr、ACL �
 | Workflow | 触发方式 | 产出与职责 |
 | --- | --- | --- |
 | `host-check.yml` | push / PR / 手动 | 跑 `make test`；手动时可复用调用 `build-piano-rpms`、`build-ffmpeg`、`package-install` |
-| `build-piano-rpms.yml` | `host-check` 复用 | 编译 14 个矩阵 RPM（含匹配内核的 `kernel-piano`）与 SRPM |
+| `build-piano-rpms.yml` | `host-check` 复用 | 编译 16 个矩阵 RPM（含匹配内核的 `kernel-piano`）与 SRPM |
 | `build-ffmpeg.yml` | `host-check` 复用 | 编译启用 H.264/HEVC v4l2m2m 的 `ffmpeg-piano` |
 | `build-uefi.yml` | 手动 | UEFI 固件产品及原始 manifest |
 | `build-kernel.yml` | 手动 | 启用 F2FS/SELinux/Gunyah 的内核 `Image`、模块树与 SDK |
 | `build-mesa.yml` | 手动 | Fedora 原生 Adreno A830v1 `mesa-piano-*` RPM |
-| `build-device-runtime.yml` | 手动 | `piano-runtime`、`piano-crosvm`、`librevm` |
+| `build-device-runtime.yml` | 手动 | `piano-runtime`、`piano-crosvm`、`librevm`、`piano-phonewave` |
+| `build-piano-extras.yml` | 手动 | 编译可选桌面补丁包与 `piano-{gnome,kde}-extras` meta 包 |
 | `build-rootfs.yml` | 手动 | 按 `scripts/profiles/fedora-desktops.json` 并行展开五档 rootfs（`desktop=all`） |
 | `build-image.yml` | 手动 | 安装运行时/Mesa/FFmpeg，校验内核模块树一致性并打出 F2FS raw 镜像与 initramfs |
 | `build-bundle.yml` | 手动 | 组装单档 `deploy-bundle-<desktop>`（ESP + UEFI 产品 + sparse root） |
 | `prepare-install.yml` | 手动 | 可选离线扩容 `root-install-<desktop>` 与 `boot-tools` |
 | `package-install.yml` | `host-check` 复用 | 打包校验后的 `root-install-<desktop>` |
-| `publish-copr.yml` | 手动 | 从矩阵 SRPM 向 COPR 提交源码重建 |
+| `publish-copr.yml` | 手动 | 从矩阵与运行时 SRPM 向主 COPR 提交源码重建 |
+| `publish-copr-extras.yml` | 手动 | 从 extras SRPM 向可选 `xinyang26/piano-fedora-extras` 提交源码重建 |
 | `release.yml` | 手动 | 按 tag commit 校验并打包五档归档、sidecar 与 provenance |
 | `verify-f2fs.yml` | push / PR | 小 fixture 的 F2FS 元数据往返测试 |
 | `upstream-watch.yml` | 每周一 | 巡检上游漂移并开/关 issue，不自动改 pin |
@@ -44,7 +46,7 @@ F2FS 镜像打包不走 `f2fs-tools` 的 `sload -P`（它会丢掉 xattr、ACL �
 1. **BLS 布局**（当前默认）：由 `EFI/BOOT/BOOTAA64.EFI`（systemd-boot）引导 `/loader/entries/linux-<release>.conf`，内核、`initramfs` 与合成 `board.dtb` 分置 `/linux/<release>/`。
 2. **单 UKI 布局**（早期兼容）：由固件直接加载 `/EFI/Linux/sunuefi.efi`（`systemd-ukify` 封装 `.linux`/`.initrd`/`.dtb`/`.cmdline`/`.osrel`/`.uname`）。
 
-每次启动前，固件内建的 `EFI_DT_FIXUP_PROTOCOL`（`PianoDeviceTreeFixup.c`）动态重写 `/memory` 区间、面板 `compatible`、蓝牙地址、RTC 偏移及 Gunyah RM 属性。系统切回依赖活动槽合体 BOOT 末尾的 `SUNUEFI-NEXTv1` 请求页。
+每次启动前，固件内建的 `EFI_DT_FIXUP_PROTOCOL`（`PianoDeviceTreeFixup.c`）动态重写 `/memory` 区间、面板 `compatible`、蓝牙地址、RTC 偏移、四路扬声器只读 NVMEM 校准及 Gunyah RM 属性。系统切回依赖活动槽合体 BOOT 末尾的 `SUNUEFI-NEXTv1` 请求页。
 
 在线通过 `dnf upgrade` 升级 `kernel-piano` 时，`%posttrans` 会重建 initramfs 并按 ESP 现有布局原位更新内核与 `board.dtb`（详情与回滚见 [COPR 软件源](copr-repository.md)）。
 

@@ -545,7 +545,7 @@ ls /usr/lib/modules/
 
 ### 4. 回滚到 Android
 
-Linux 起不来时，先从 3 秒选择器选 Android。开机前 3 秒按音量键进入菜单，或者在 Linux 正常运行时执行 `piano-next-boot android --reboot`。
+Linux 起不来时，先从 3 秒选择器选 Android。开机前 3 秒按音量键进入菜单，或者在 Linux 正常运行时执行 `sunuefi-next-boot android --reboot`（兼容别名 `piano-next-boot`）。
 
 合体 BOOT 本身损坏时，把备份的原厂引导镜像刷回活动槽的 boot 分区。不需要改动分区或活动槽：
 

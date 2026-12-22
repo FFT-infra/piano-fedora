@@ -1,6 +1,6 @@
 # 上游跟踪
 
-所有构建消费的提交均锁定在 `sources.lock.json`。SunUEFI 跟正式 release：锁条目带 `tag`，`commit` 是该 tag 指向的提交，两次 release 之间落在 `main` 上的提交不跟。其余条目各锁在 `ref` 所指分支上的一个提交。`docs/upstreams.json` 登记全部上游：带 `lock_key` 的行与锁条目一一对应，其余是研究对照仓库，不参与构建。修改文档或查看最新上游动态不会改变已发布镜像的来源。
+所有构建消费的提交均锁定在 `sources.lock.json`，每个条目按 `ref` 指向的分支锁定精确 `commit`（若显式带 `tag` 则绑定该正式 release tag），由维护者审阅差异后手工跟进。`docs/upstreams.json` 登记全部上游：带 `lock_key` 的行与锁条目一一对应，其余是研究对照仓库，不参与构建。修改文档或查看最新上游动态不会改变已发布镜像的来源。
 
 ## 对照基准 pin
 
