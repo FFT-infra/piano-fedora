@@ -113,7 +113,7 @@ GNOME 与 KDE 原生订阅 SensorProxy 支持自动旋转；niri 与 Hyprland �
 - **浏览器硬解**：Google Chrome 与 Firefox 默认走 Iris V4L2 M2M 1080p H.264/HEVC 硬解；Fedora 自带 Chromium 因链接剥离了专利解码器的 `ffmpeg-free` 而不支持 H.264 硬解（装 RPM Fusion `libavcodec-freeworld` 后也仅软件解码）。
 - **相机**：`piano-camerad` 前后摄预览与拍照正常（GNOME Snapshot 预览崩溃已通过 `piano-pipewire-gstreamer` 修复）；开流或切换分辨率时首帧为暗场黑帧，自动曝光需数帧收敛。
 - **触控矩阵与掌托**：默认镜像由内核 IRQ 线程解码手指矩阵（含定点 5 级自适应滤波、连续尾域质心、匈牙利多指追踪、掌压锁存，并按面板加载 `xiaomi-piano-thp` 生成的 `/usr/lib/firmware/novatek/piano-{boe,csot}-touch.cfg` 逐屏电极校准），用户态根据 `/proc/nvt_thp_status` 自动退避，保证仅暴露一个 `piano NT36532 THP touchscreen` 设备。极端干手、强干扰与长时间掌托下的手感仍需长期样本验证。
-- **扬声器 DAP 与 DisplayPort**：拓扑将立体声按原厂矩阵铺到四路功放（上限 235，但缺少原厂 DSP 扬声器硬件保护），UCM 同时包含 DisplayPort 音频路由；两者的完整真机听感与外接 DP 音频验收尚未收尾。
+- **扬声器 DAP 与 DisplayPort**：配套新版 UEFI（只读 NVMEM 传递四路扬声器电阻校准）时自动启用 FourSemi 扬声器保护与 243 增益，加载原厂横屏 Dolby 均衡压缩参数并通过 WirePlumber `dap-playback-level.lua` 联动播放预增益，未升级 UEFI 时安全回落至 235 增益；双侧边麦已实测 48 kHz 立体声录音。外接 DisplayPort 音频路由的完整真机验收尚未收尾。
 
 ---
 
@@ -141,7 +141,7 @@ QUPv3 SPI 上的红外发射器经 `ir_spi` 暴露 `/dev/lirc0`，可通过 `ir-
 
 `denial` 与 `denial-flutter-engine` 直接从上游 `packages.denialwm.org` 的 Fedora `$releasever` 仓库安装，[不钉版本](desktops.md#第三方软件源)。两个包不进本仓库的 COPR；`denial` 档镜像写入 `/etc/yum.repos.d/denial.repo` 与 `/etc/pki/rpm-gpg/RPM-GPG-KEY-denial`，联网后可通过 `sudo dnf upgrade` 随上游升级（需要访问 `packages.denialwm.org`）。
 
-实机记录对应 `0.7.6-1`：参考平板就地安装 `denial.repo` 并升级到 `0.7.6-1` 后，`denial-session --check` 识别 `card2` / `renderD128`（`adreno`，Vulkan/Impeller），greetd 拉起 `deniald --start-locked` 以 Vulkan 渲染 `DSI-1`（3200×2136）并认领 `iio-sensor-proxy` 方向传感器，`coredumpctl` 没有记录。检查时会话处于锁屏，解锁后的界面操作、物理自动旋转、关机冷启动以及直接刷入 `denial` 镜像的新装均未验收。
+实机记录对应参考平板经 COPR 就地升级至 `v45.14` 套件（`kernel-piano 7.3.10-5.piano`、`piano-runtime 0.2.0-13`、`piano-phonewave 0.1.0-4`）：greetd 默认拉起 `desktop` 壳以 Vulkan 渲染 `DSI-1`（3200×2136 @ 144 Hz），`deniald` 原生接管物理电源键，默认启用 `aleph2`（`sched_ext` 帧感知调度器），PipeWire / PulseAudio 播放、双麦立体声录音、锁屏景深 Vulkan 抠图与休眠唤醒均已实测通过且零 failed unit。物理翻转自动旋转与直接刷入 `denial` 镜像的新装冷启仍待验收。
 
 ---
 
