@@ -512,12 +512,37 @@ def submit(binary, config, project, srpm_dir, package, srpm_name=None):
     return result.stdout.strip(), ids[0]
 
 
+# COPR 的下载站与公开 API 偶发 503（CDN 抖动）。读操作按指数退避重试，
+# 写操作（提交构建）不重试，避免超时后重复创建 build。
+HTTP_RETRY_ATTEMPTS = 5
+HTTP_RETRY_BASE_DELAY = 2.0
+
+
+def retry_transient_http(operation, *, attempts=HTTP_RETRY_ATTEMPTS,
+                         base_delay=HTTP_RETRY_BASE_DELAY):
+    """重试 5xx / 429 与网络抖动；其余 4xx 是确定性错误，立刻抛出。"""
+    for attempt in range(1, attempts + 1):
+        try:
+            return operation()
+        except urllib.error.HTTPError as error:
+            if (error.code < 500 and error.code != 429) or attempt == attempts:
+                raise
+        except OSError:
+            if attempt == attempts:
+                raise
+        time.sleep(base_delay * (2 ** (attempt - 1)))
+
+
 def copr_api(path):
     """读 COPR 公开 API，失败时给出原因而不是裸 traceback。"""
     url = f"{COPR_API}/{path}"
-    try:
+
+    def fetch():
         with urllib.request.urlopen(url, timeout=60) as response:
             return json.loads(response.read().decode("utf-8"))
+
+    try:
+        return retry_transient_http(fetch)
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise PublishError(f"COPR API {path} failed: {error}") from error
 
@@ -546,11 +571,15 @@ def published_sources(owner, project):
 
 
 def remote_sha256(url):
-    digest = hashlib.sha256()
-    try:
+    def download():
+        digest = hashlib.sha256()
         with urllib.request.urlopen(url, timeout=300) as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(block)
+        return digest.hexdigest()
+
+    try:
+        return retry_transient_http(download)
     except urllib.error.HTTPError as error:
         # COPR 会定期清理旧 srpm-builds 目录里的源包，404 说明无从核对旧字节，
         # 返回 None 强制按新 SRPM 重建而不是中断整批发布。
@@ -559,7 +588,6 @@ def remote_sha256(url):
         raise PublishError(f"cannot read SRPM {url}: {error}") from error
     except (urllib.error.URLError, OSError) as error:
         raise PublishError(f"cannot read SRPM {url}: {error}") from error
-    return digest.hexdigest()
 
 
 def plan_publication(entries, builds):

@@ -411,6 +411,71 @@ def test_plan_publication_compares_srpm_bytes(module, tmp):
     assert seen_urls == ["https://example.invalid/srpm-builds/2/gtk3-3.24.52-7.piano1.fc45.src.rpm"], seen_urls
 
 
+def test_transient_copr_503_is_retried(module):
+    """COPR 下载站/API 偶发 503 不能打断整批发布：读操作退避重试，404 仍返回 None。"""
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    original_open = module.urllib.request.urlopen
+    original_sleep = module.time.sleep
+
+    api_calls, sleeps = [], []
+
+    def fake_api(url, timeout=None):
+        api_calls.append(url)
+        if len(api_calls) == 1:
+            raise module.urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+        return Response(b'{"items": []}')
+
+    module.urllib.request.urlopen = fake_api
+    module.time.sleep = sleeps.append
+    try:
+        assert module.copr_api("build/list?x=1") == {"items": []}
+    finally:
+        module.urllib.request.urlopen = original_open
+        module.time.sleep = original_sleep
+    assert len(api_calls) == 2, api_calls
+    assert sleeps == [module.HTTP_RETRY_BASE_DELAY], sleeps
+
+    payload = b"srpm-bytes"
+    srpm_calls = []
+
+    def fake_srpm(url, timeout=None):
+        srpm_calls.append(url)
+        if len(srpm_calls) == 1:
+            raise module.urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+        return Response(payload)
+
+    module.urllib.request.urlopen = fake_srpm
+    module.time.sleep = lambda seconds: None
+    try:
+        digest = module.remote_sha256("https://example.invalid/a.src.rpm")
+    finally:
+        module.urllib.request.urlopen = original_open
+        module.time.sleep = original_sleep
+    assert len(srpm_calls) == 2, srpm_calls
+    assert digest == __import__("hashlib").sha256(payload).hexdigest()
+
+    gone_calls = []
+
+    def fake_404(url, timeout=None):
+        gone_calls.append(url)
+        raise module.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    module.urllib.request.urlopen = fake_404
+    module.time.sleep = lambda seconds: None
+    try:
+        assert module.remote_sha256("https://example.invalid/gone.src.rpm") is None
+    finally:
+        module.urllib.request.urlopen = original_open
+        module.time.sleep = original_sleep
+    assert len(gone_calls) == 1, gone_calls
+
+
 def make_graphics(directory, name, *, source=None, variant=None, status=None,
                   drop_srpm=False, corrupt=None):
     """造一个图形栈 artifact：manifest + rpms/ + srpms/。
@@ -822,6 +887,7 @@ def main():
     test_depends_covers_the_real_build_requires(module)
     test_published_sources_prefers_newest_success(module)
     test_plan_publication_compares_srpm_bytes(module, tmp)
+    test_transient_copr_503_is_retried(module)
     test_graphics_are_in_the_publish_order(module)
     test_runtime_order(module)
     test_extras_order(module)
