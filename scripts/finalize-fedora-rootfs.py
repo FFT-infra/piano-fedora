@@ -446,7 +446,12 @@ def verify_runtime_extras(root, runtime_meta):
             or set(librevm.get("binaries", {})) != {"librevm", "librevm-daemon", "librevm-gui"}):
         raise ValueError("LibreVM adapter or binary proof differs")
     phonewave = extras["phonewave"]
-    if set(phonewave.get("binaries", {})) != {"screen-record", "battery-statsd", "battery-stats"}:
+    expected_phonewave = {
+        "screen-record", "battery-statsd", "battery-stats",
+        "ufs-boot-lpm", "aleph2", "weatherd", "video-wallpaper",
+        "phonewave-pushd", "wallpaper-depth", "piano-wallpaper-depth-fetch",
+    }
+    if set(phonewave.get("binaries", {})) != expected_phonewave:
         raise ValueError("phonewave binary proof differs")
     if extras["crosvm"].get("features") != ["gunyah", "net", "balloon"]:
         raise ValueError("crosvm lacks the production Gunyah feature proof")

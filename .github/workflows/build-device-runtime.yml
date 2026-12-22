@@ -141,7 +141,8 @@ jobs:
                 vala gtk-doc systemd systemd-devel libgudev-devel polkit-devel \
                 cargo rust libva-devel libdrm-devel libcap-devel libseccomp-devel \
                 mesa-libEGL-devel mesa-libGLES-devel mesa-libgbm-devel \
-                wayland-devel \
+                wayland-devel clang lld bpftool libbpf-devel \
+                elfutils-libelf-devel zlib-ng-compat-devel xz \
                 cmake json-c-devel dbus-devel nlohmann-json-devel \
                 clang-devel openssl-devel gtk4-devel libadwaita-devel \
                 dbus-daemon dbus-tools

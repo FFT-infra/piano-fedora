@@ -1010,10 +1010,10 @@
       "repo": "denialwm/phonewave",
       "ref": "main",
       "category": "硬件伴随服务",
-      "role": "Denial 生态高通设备硬件服务集（usb-sleep-inhibit、screen-record、battery-stats）",
+      "role": "Denial 生态高通设备硬件服务集（usb-sleep-inhibit、screen-record、battery-stats、ufs-boot-lpm、aleph2、weatherd、video-wallpaper、phonewave-pushd、wallpaper-depth）",
       "decision": "consume",
       "lock_key": "phonewave",
-      "reason": "为 piano 提供 USB 数据主机防休眠、Wayland DMA-BUF 录屏与电池功耗统计服务",
+      "reason": "为 piano 提供 USB 数据主机防休眠、Wayland DMA-BUF 录屏、电池功耗统计、UFS 启动提速、sched_ext 帧感知调度器及 Denial 桌面天气/动态壁纸/景深壁纸/UnifiedPush 服务",
       "reference_commit": "0e793453f0e4241d845fc57aaf213355ba1504d4",
       "reference_date": "2026-12-22"
     }

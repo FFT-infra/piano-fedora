@@ -17,7 +17,10 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     paths = {"crosvm": ["usr/bin/crosvm"],
              "librevm": ["usr/bin/" + n for n in ("librevm", "librevm-daemon", "librevm-gui")],
-             "phonewave": ["usr/bin/" + n for n in ("screen-record", "battery-statsd", "battery-stats")]}
+             "phonewave": ["usr/bin/" + n for n in (
+                 "screen-record", "battery-statsd", "battery-stats",
+                 "ufs-boot-lpm", "aleph2", "weatherd", "video-wallpaper",
+                 "phonewave-pushd", "wallpaper-depth", "piano-wallpaper-depth-fetch")]}
     for items in paths.values():
         for name in items:
             p = root / name

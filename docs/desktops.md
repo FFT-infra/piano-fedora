@@ -8,7 +8,7 @@
 | `kde` | KDE Plasma | `plasma-login-manager` | kconfig（`powerdevilrc`） | KWin（`qt6-qtsensors`） | ✅ 已登录桌面，旋转实机验证通过 |
 | `niri` | niri | greetd `[initial_session]` | logind：短按挂起，长按关机 | 手动设置 `transform` | ⚠️ 桌面可用，无自动旋转 |
 | `hyprland` | Hyprland（第三方 COPR） | greetd `[initial_session]` | logind：短按挂起，长按关机 | 手动执行 `hyprctl` | ⚠️ 桌面可用，无自动旋转 |
-| `denial` | Denial（第三方 DNF 源） | greetd `[initial_session]`（`mobile` + `--start-locked`） | logind：短按挂起，长按关机 | `iio-sensor-proxy`（0.7.6+ 已接入，实机未测物理旋转） | ⚠️ 会话可拉起，验证范围见[已知问题](known-issues.md#denial-桌面) |
+| `denial` | Denial（第三方 DNF 源） | greetd `[initial_session]`（默认 `desktop` 壳） | Denial 原生接管电源键（短按息屏，长按弹电源菜单）；logind 合盖挂起 | `iio-sensor-proxy`（0.7.6+ 已接入，实机未测物理旋转） | ⚠️ 会话可拉起，验证范围见[已知问题](known-issues.md#denial-桌面) |
 | `server` | 无 | 无 | logind：短按挂起，长按关机 | 无 | 仅用于内部装配测试，不进 Release |
 
 ## 登录方式
@@ -33,7 +33,8 @@
 五档均关闭空闲自动睡眠（支持手动合盖或 `rtcwake -m mem -s 20` 深度挂起），按键行为按桌面划分：
 
 - **GNOME 与 KDE**：短按电源键与合盖均仅息屏锁屏、不挂起，长按弹出关机菜单，与出厂行为一致。分别由 `piano-fedora-configs` 里的用户服务 `piano-power-button`（调用 Mutter PowerSaveMode/ScreenSaver）与 `piano-plasma-power-button`（接管长按弹窗，避免 PowerDevil 先把屏黑掉盖住关机提示）处理。用户在桌面设置里改过电源键动作后，再选回“无操作”即可恢复默认。
-- **niri / Hyprland / Denial / server**：没有桌面端按键助手，装配时通过 `etc/systemd/logind.conf.d/zz-piano-login.conf` 覆盖打包策略，由 logind 负责短按挂起、合盖挂起、长按关机。
+- **Denial**：由 `deniald` 原生持有 `handle-power-key` 抑制锁接管物理电源键——默认短按开关屏（DPMS），解锁后长按弹出类 Android 电源菜单（锁屏 / 重启 Denial / 重启 / 关机）；`zz-piano-login.conf` 将电源键短按/长按设为 `ignore` 避免 logind 抢跑，仅保留合盖挂起。
+- **niri / Hyprland / server**：没有桌面端按键助手，装配时通过 `etc/systemd/logind.conf.d/zz-piano-login.conf` 覆盖打包策略，由 logind 负责短按挂起、合盖挂起、长按关机。
 
 配置文件落点：
 

@@ -627,12 +627,13 @@ def check_greetd_desktops_stage_a_config_toml():
     # piano 的显示控制器是 msm_dpu（card2），GPU 是独立的 adreno 渲染节点。
     # 只给显示卡时 EGL 选到 renderD128，与请求的 card2 不符，deniald 直接
     # abort（"EGL selected ... instead of requested scene GPU"），所以命令
-    # 必须点名渲染节点。DENIAL_SHELL_PROFILE=mobile 才带屏上键盘，平板没有
-    # 别的输入手段去解 --start-locked 的锁屏。
+    # 必须点名渲染节点。默认使用 Denial 的桌面壳（不再硬塞 DENIAL_SHELL_PROFILE=mobile
+    # 与 --start-locked），并沿用 phonewave 的 CPU 放置与帧前瞻参数。
     expected = {"niri": "niri-session", "hyprland": "start-hyprland",
                 "denial": "env DENIAL_RENDER_DEVICE=/dev/dri/by-path/"
-                          "platform-3d00000.gpu-render DENIAL_SHELL_PROFILE=mobile "
-                          "denial-session --start-locked"}
+                          "platform-3d00000.gpu-render DENIAL_CPU_PLACEMENT=1 "
+                          "DENIAL_UI_CPU_MIN=1024 DENIAL_RENDER_AHEAD=1 "
+                          "denial-session"}
     for desktop, command in expected.items():
         context = piano_desktop.load(desktop, "44")
         manager = context["profile"]["display_manager"]
@@ -730,11 +731,44 @@ def check_build_rootfs_expands_the_profile():
         assert row["rootfs_tar"] == f"rootfs-44-{row['desktop']}.tar.zst", row
 
 
+def check_audio_and_upower_packages_are_explicit():
+    """各桌面档必须显式声明 PipeWire PulseAudio 兼容层、pw-cli 与 UPower。
+
+    rootfs 使用 `--setopt=install_weak_deps=False` 装配，不显式点名时轻量档与
+    Denial 档会缺 `pipewire-pulseaudio`（浏览器与普通 PulseAudio 应用无声）、
+    `pipewire-utils`（`piano-speaker-rotation.service` 依赖 `/usr/bin/pw-cli`）
+    以及 `upower`（WirePlumber 与桌面电量读取）。
+    """
+    required = ("pipewire", "pipewire-pulseaudio", "pipewire-utils",
+                "wireplumber", "upower")
+    for desktop in ("gnome", "kde", "niri", "hyprland", "denial"):
+        packages = piano_desktop.load(desktop, "45")["profile"]["dnf_packages"]
+        missing = [name for name in required if name not in packages]
+        assert not missing, f"{desktop} is missing explicit audio/upower packages: {missing}"
+
+
+def check_denial_power_policy_defers_to_compositor():
+    """Denial 原生通过 handle-power-key 抑制锁接管短按熄屏与长按电源菜单。
+
+    zz-piano-login.conf 把短按与长按设为 ignore，避免 logind 在 deniald 启动或
+    重启瞬间抢跑直接挂起/硬关机，同时保留合盖挂起。
+    """
+    policy = piano_desktop.load("denial", "45")["profile"]["power_policy"]
+    assert policy == {
+        "kind": "logind-only",
+        "power_key": "ignore",
+        "long_press": "ignore",
+        "lid_switch": "suspend",
+    }, policy
+
+
 def main():
     check_gnome_names_unchanged()
     check_derived_names_follow_the_desktop()
     check_schema_is_enforced()
     check_vulkan_desktops_install_the_driver()
+    check_audio_and_upower_packages_are_explicit()
+    check_denial_power_policy_defers_to_compositor()
     check_repo_args()
     check_persistent_repo_staging()
     check_gpgkeys_are_pinned()

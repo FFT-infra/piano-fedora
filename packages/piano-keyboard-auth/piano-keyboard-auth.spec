@@ -4,7 +4,7 @@
 
 Name:           piano-keyboard-auth
 Version:        0.1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        TEE authentication daemon for the Xiaomi Pad 8 Pro magnetic keyboard cover
 License:        BSD-3-Clause AND MIT
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -79,6 +79,8 @@ EOF
 
 %post
 %systemd_post piano-keyboard-auth.service
+udevadm control --reload >/dev/null 2>&1 || :
+udevadm trigger --subsystem-match=tee --subsystem-match=misc >/dev/null 2>&1 || :
 systemctl enable piano-keyboard-auth.service || :
 
 %preun
@@ -88,6 +90,10 @@ systemctl enable piano-keyboard-auth.service || :
 %systemd_postun_with_restart piano-keyboard-auth.service
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-2
+- Reload and trigger udev for tee/misc in %%post so dev-tee0.device and
+  dev-nanosic_auth.device pick up TAG+="systemd" immediately after install
+
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-1
 - Initial package of piano-keyboard-auth built from yzddmr6/xiaomipad-8pro-mainline (8eb77f92);
   proprietary devauth.mbn TA is excluded and guarded by ConditionPathExists
