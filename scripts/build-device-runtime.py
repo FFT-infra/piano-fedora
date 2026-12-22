@@ -29,7 +29,7 @@ SSC_NEEDED = re.compile(r"\(NEEDED\)\s+Shared library: \[(libssc\.so\.[0-9]+)\]"
 # 运行时 RPM 的版本号。载荷每变一次就要换 NEVRA，已装设备才看得见这次替换；
 # 增量路径（scripts/package-device-integration.py）也从这里取，两处不各写一份。
 RUNTIME_VERSION = "0.2.0"
-RUNTIME_RELEASE = "12"
+RUNTIME_RELEASE = "13"
 
 
 def run(command, **kw):
@@ -177,6 +177,31 @@ def resolve_speaker_acdb(args, sun, build):
     return path
 
 
+def resolve_speaker_dax(args, sun, build):
+    """取得原厂 dax-default.xml，核对 config/release.json 记录的摘要。
+
+    SunUEFI 216a9635 起 build_topology() 要求 --speaker-acdb 与 --speaker-dax
+    成对提供，从原厂横屏 profile 叠加 Dolby 均衡/压缩参数到 speaker-dap-config.bin。
+    """
+    import hashlib
+    policy = json.loads((sun / "config/release.json").read_text())["audio_topology"]["speaker_dap"]
+    expected = policy["dax_sha256"]
+    if args.speaker_dax is not None:
+        path = args.speaker_dax.resolve()
+        if not path.is_file():
+            raise ValueError("speaker DAX XML not found: " + str(path))
+        data = path.read_bytes()
+    else:
+        with urllib.request.urlopen(policy["dax_url"], timeout=300) as response:
+            data = response.read()
+        path = build / "dax-default.xml"
+        path.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != expected:
+        raise ValueError("speaker DAX XML digest mismatch: " + digest)
+    return path
+
+
 def build(args):
     if platform.machine() not in ("aarch64", "arm64"):
         raise ValueError("native Fedora aarch64 builder required")
@@ -292,8 +317,10 @@ def build(args):
     # speaker and microphone graphs and adds the DisplayPort playback path;
     # the helper also checks the product against its recorded sha256.
     speaker_acdb = resolve_speaker_acdb(args, sun, build)
+    speaker_dax = resolve_speaker_dax(args, sun, build)
     topology = runtime.build_topology(public, sun / "upstream/audioreach-topology",
-                                      build / "firmware", speaker_acdb=speaker_acdb)
+                                      build / "firmware", speaker_acdb=speaker_acdb,
+                                      speaker_dax=speaker_dax)
     run(["alsatplg", "-d", topology, "-o", build / "topology-decoded.conf"])
     put(topology, payload / "usr/lib/firmware/qcom/sm8750/Xiaomi Pad 8 Pro-tplg.bin")
     # The DAP calibration is embedded in the topology blob; keep the standalone
@@ -301,9 +328,11 @@ def build(args):
     dap_config = build / "firmware" / "speaker-dap-config.bin"
     put(dap_config, payload / "usr/lib/firmware/qcom/sm8750/speaker-dap-config.bin")
     topology_proof = {
-        "source": "linux/bsp/topology/piano-displayport.m4 + piano-dap.m4",
+        "source": ("linux/bsp/topology/piano-displayport.m4 + piano-dap.m4 + "
+                   "piano-foursemi.m4 + piano-capture.m4 + piano-module.m4"),
         "sha256": sha256(topology),
         "speaker_dap": {"acdb_sha256": sha256(speaker_acdb),
+                        "dax_sha256": sha256(speaker_dax),
                         "config_sha256": sha256(dap_config)},
     }
     request = build_boot_request.build(build / "boot-request", "aarch64", "gcc")
@@ -409,6 +438,9 @@ def build(args):
     # 载荷里少两个启动器与 piano-pen-offline 以外的笔工具，必须换 NEVRA。
     # Release 11：跟到 SunUEFI v1.0.0，内核 abi_epoch 变化让 provenance 的
     # kernel_release 与 camera spec 摘要都变了，必须换 NEVRA。
+    # Release 13：跟到 SunUEFI 216a9635，拓扑合入 FourSemi 保护 + dax-default.xml
+    # 原厂横屏 Dolby 均衡压缩 + 双侧边麦立体声原厂降噪，并新增 WirePlumber 的
+    # dap-playback-level.lua 预增益联动脚本与新版 50-piano-audio.conf。
     rpm_package("piano-runtime", payload, output,
                 version=RUNTIME_VERSION, release=RUNTIME_RELEASE,
                 # pen-control.py talks to BlueZ over Gio/GLib; without python3-gobject
@@ -436,6 +468,8 @@ def main():
         ap.add_argument("--" + name, type=Path, required=True)
     ap.add_argument("--speaker-acdb", type=Path,
                     help="原厂 Mi_acdb_cal.acdb；不给就按 config/release.json 的 acdb_url 下载")
+    ap.add_argument("--speaker-dax", type=Path,
+                    help="原厂 dax-default.xml；不给就按 config/release.json 的 dax_url 下载")
     build(ap.parse_args())
 
 

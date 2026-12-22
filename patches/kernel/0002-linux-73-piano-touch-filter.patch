@@ -1,8 +1,8 @@
-diff --git a/patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch b/patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch
+diff --git a/patches/linux/7.3/0773-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch b/patches/linux/7.3/0773-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch
 new file mode 100644
 index 0000000..f2a5373
 --- /dev/null
-+++ b/patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch
++++ b/patches/linux/7.3/0773-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch
 @@ -0,0 +1,2443 @@
 +From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 +From: FFT-infra <dev@piano.invalid>
@@ -2448,27 +2448,27 @@ index 0000000..f2a5373
 + 	u8 *thp_frame;
 + 	bool thp_capture_enabled;
 diff --git a/patches/linux/7.3/series.json b/patches/linux/7.3/series.json
-index 98cd989..8a847c5 100644
+index 693453e..9c4d594 100644
 --- a/patches/linux/7.3/series.json
 +++ b/patches/linux/7.3/series.json
 @@ -11,8 +11,8 @@
    "kernel_version": "7.3.10",
    "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
    "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
--  "target_tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac",
--  "original_target_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
-+  "target_tree": "b4667b42c902bdfd1e080fca70f4a416d1a3a344",
-+  "original_target_commit": "8fb062b5b5645c8c63ec020fa26f450b8b4ca496",
+-  "target_tree": "273fc832075417541a950304e250d42b01d68e17",
+-  "original_target_commit": "36e32ff7a7b96fea66ee1168ab892242935eda8d",
++  "target_tree": "a08b7bec9598fa5a945b6c7890e85975ce6a773e",
++  "original_target_commit": "b8553ceff14fbba27960c99a7c82c9b8d1df3a3e",
    "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
    "patches": [
      {
-@@ -7089,6 +7089,19 @@
-       "original_parent": "16f87378ed7c98ee84629f1c7030c8170fe9ae31",
-       "original_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
-       "tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac"
+@@ -7271,6 +7271,19 @@
+         "url": "https://github.com/slwyts/Project-SunUEFI",
+         "drop_when": "The VA macro restores each decimator cutoff after the microphone settles."
+       }
 +    },
 +    {
-+      "file": "0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch",
++      "file": "0773-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch",
 +      "committer_date": "2026-12-22T03:00:00+08:00",
 +      "upstream": {
 +        "status": "downstream",
@@ -2476,9 +2476,9 @@ index 98cd989..8a847c5 100644
 +        "drop_when": "Drop if SunUEFI adopts adaptive finger filtering, domain-tail centroids, and per-panel electrode calibration in nt36532e."
 +      },
 +      "sha256": "ad8969b9882aea1ae37f5802be2f2c1291973410b98636b2c7814817ddc04c4b",
-+      "original_parent": "b93f4f46556cc760263575b8842b22dd4a0b322b",
-+      "original_commit": "8fb062b5b5645c8c63ec020fa26f450b8b4ca496",
-+      "tree": "b4667b42c902bdfd1e080fca70f4a416d1a3a344"
++      "original_parent": "36e32ff7a7b96fea66ee1168ab892242935eda8d",
++      "original_commit": "b8553ceff14fbba27960c99a7c82c9b8d1df3a3e",
++      "tree": "a08b7bec9598fa5a945b6c7890e85975ce6a773e"
      }
    ],
    "provenance": {

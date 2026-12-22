@@ -1,8 +1,8 @@
 diff --git a/tools/build_piano_full_kernel.py b/tools/build_piano_full_kernel.py
-index 88ed412..890515a 100644
+index 3396353..678061b 100644
 --- a/tools/build_piano_full_kernel.py
 +++ b/tools/build_piano_full_kernel.py
-@@ -147,8 +147,11 @@ FEDORA_OVERRIDES.update({key:'m' for key in (
+@@ -148,8 +148,11 @@ FEDORA_OVERRIDES.update({key:'m' for key in (
      'CONFIG_NF_CONNTRACK_IRC','CONFIG_NF_CONNTRACK_NETBIOS_NS','CONFIG_NF_CONNTRACK_PPTP',
      'CONFIG_NF_CONNTRACK_SANE','CONFIG_NF_CONNTRACK_SIP','CONFIG_NF_CONNTRACK_SNMP',
      'CONFIG_NF_CONNTRACK_TFTP')})
@@ -15,7 +15,7 @@ index 88ed412..890515a 100644
  
  
  def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
-@@ -269,6 +272,8 @@ def validate_module_overrides(values):
+@@ -270,6 +273,8 @@ def validate_module_overrides(values):
      if flash and flash!=set(FLASH_OVERRIDES):raise ValueError('Flash requires all four reviewed options')
      fedora=set(values)&set(FEDORA_OVERRIDES)
      if fedora and fedora!=set(FEDORA_OVERRIDES):raise ValueError('Fedora requires the complete reviewed SELinux policy')
@@ -24,7 +24,7 @@ index 88ed412..890515a 100644
      return values
  
  
-@@ -412,7 +417,9 @@ def main():
+@@ -413,7 +418,9 @@ def main():
      args=parser.parse_args()
      if args.jobs<1:raise SystemExit('Use at least one kernel build job')
      work,out,artifacts=(path.resolve()for path in (args.worktree,args.build_dir,args.artifacts));commit=args.commit
@@ -35,7 +35,7 @@ index 88ed412..890515a 100644
          raise ValueError('Explicit full kernel paths must stay in the workspace build/artifact directories')
      compiler=ROOT/'build/kernel-worktrees'/(out.name+'-compiler-'+hashlib.sha256(str(out).encode()).hexdigest()[:12])
      if compiler==work or compiler.resolve()!=compiler:
-@@ -439,6 +446,9 @@ def main():
+@@ -440,6 +447,9 @@ def main():
               **module_overrides(f2fs.read_text(),'f2fs')}
      if args.fedora_policy:
          modules={**modules,**FEDORA_OVERRIDES}

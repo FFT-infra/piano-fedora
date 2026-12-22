@@ -3,14 +3,14 @@
   "target": "sunuefi",
   "note": "按顺序应用。每个补丁的 targets 是应用前该文件必须匹配的摘要；上游更新后不匹配会报错退出，不静默跳过。creates 必须与实际新建的文件完全一致。",
   "base": {
-    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
+    "sunuefi_commit": "216a96351e8f22ed7a0e948fced6db9687151491"
   },
   "patches": [
     {
       "file": "0001-f2fs-root-fedora-selinux.patch",
       "summary": "在上游 HEAD 上重放 F2FS 与 Fedora SELinux 覆盖，保留新版笔座、蓝牙、睡眠及 PM 诊断配置；根文件系统由 UKI cmdline 指定 F2FS",
       "targets": {
-        "tools/build_piano_full_kernel.py": "282bf6610097ab125967bd41d8eb6b42d1de615978ca9c337f7f4f261e5e9849"
+        "tools/build_piano_full_kernel.py": "01b5d0ad3298e26073028b9e0685f590fa90b7b5589e3d39633c082738579c19"
       },
       "creates": [
         "linux/configs/piano-f2fs.config"
@@ -37,7 +37,7 @@
       "file": "0005-fedora-nftables.patch",
       "summary": "补齐 Fedora firewalld 与 libvirt 所需 nftables 内核接口，并以模块形式提供 firewalld 自带的全部 conntrack helper，配置后逐项验证",
       "targets": {
-        "tools/build_piano_full_kernel.py": "6e8060c5c22ba7cfc714d9f755f1753dec622ace4f4b776fe06f4b564f0e7c30"
+        "tools/build_piano_full_kernel.py": "8a74d7be26b42a0bedc0832081bc0ae5589a9d16cb356249f99ec7add8883a25"
       },
       "creates": []
     }

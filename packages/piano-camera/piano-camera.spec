@@ -1,11 +1,11 @@
 %global _annotated_build 0
 %global debug_package %{nil}
 # 与 sources.lock.json 的 sunuefi pin 相同；tests/check_camera_package.py 守住。
-%global sunuefi_commit 6c7416b25c65667aae536f0a74d87b5fcab0a990
+%global sunuefi_commit 216a96351e8f22ed7a0e948fced6db9687151491
 
 Name:           piano-camera
 Version:        0.1.0
-Release:        13%{?dist}
+Release:        14%{?dist}
 Summary:        Camera pipeline and v4l2loopback daemon for Xiaomi Pad 8 Pro (piano)
 License:        MIT
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -95,6 +95,9 @@ systemctl enable piano-camerad.service piano-camera.service || :
 %systemd_postun_with_restart piano-camerad.service piano-camera.service
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-14
+- 跟到 SunUEFI 216a9635：源码归档 URL 随 pin 变，相机源码本身未改
+
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-13
 - camera-start 同时匹配 *.isp 与 *.isp-ml：7.3.10 Kbuild 静态板级设备树使用主线节点名
   ac04000.isp，只找 *.isp-ml 会导致 piano-camera.service 在 7.3.10 上启动失败

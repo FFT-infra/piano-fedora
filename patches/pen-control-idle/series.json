@@ -2,7 +2,7 @@
   "schema_version": 1,
   "target": "sunuefi",
   "base": {
-    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
+    "sunuefi_commit": "216a96351e8f22ed7a0e948fced6db9687151491"
   },
   "note": "pen-control.py --follow 在无笔待机时不再被周边任意 BLE 广播唤醒反复调用 GetManagedObjects，消除 6-9% 待机 CPU 空转。",
   "patches": [

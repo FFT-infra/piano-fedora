@@ -3,14 +3,14 @@
   "target": "sunuefi",
   "note": "Fedora 正式内核默认包含完整 built-in Gunyah；驱动按锁定 commit 原样导入，源码清单供 SDK 重放核验。",
   "base": {
-    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
+    "sunuefi_commit": "216a96351e8f22ed7a0e948fced6db9687151491"
   },
   "patches": [
     {
       "file": "0001-isolated-gunyah-profile.patch",
       "summary": "Fedora 正式配置默认启用 Gunyah，缺少驱动源码时拒绝构建",
       "targets": {
-        "tools/build_piano_full_kernel.py": "c7956dab43fd263b041d603f3ae902396fc3896c8413833ff600ab8b3729c34b"
+        "tools/build_piano_full_kernel.py": "7711b0b43e6cc01fe33bf6360981248eaf83eea11cf65f0dbf680bb6fa670938"
       },
       "creates": []
     }

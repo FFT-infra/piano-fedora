@@ -1,24 +1,24 @@
 {
   "schema_version": 1,
   "base": {
-    "sunuefi_commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990"
+    "sunuefi_commit": "216a96351e8f22ed7a0e948fced6db9687151491"
   },
   "patches": [
     {
       "file": "0001-linux-73-series.patch",
       "purpose": "Fedora F2FS 根分区与首启 GPU deferred_probe_timeout 启动参数；内核源码树直接沿用 SunUEFI 7.3.10 封存序列",
       "targets": {
-        "config/release.json": "2109b41315371c5fc305cf8d49dd5b25da8ef0546260cdf3e28554802f34d63e"
+        "config/release.json": "e3a3d27c19341eeb99fa0bcd9cde2aef2719005059cbcc8554f7c4fc863ada1c"
       }
     },
     {
       "file": "0002-linux-73-piano-touch-filter.patch",
       "purpose": "nt36532e 内核态 5 级自适应定点滤波、连续尾域质心、匈牙利多指追踪、掌压锁存与动态逐屏电极校准加载",
       "targets": {
-        "patches/linux/7.3/series.json": "2dc9d7057ba2e223dde11535a790f90c46ff33868dc9e16fef81c6074c2e2b6f"
+        "patches/linux/7.3/series.json": "886a6288ae3d1b26a341aa904d7bd3c974c543a852d1883862e6ab0468a87d0f"
       },
       "creates": [
-        "patches/linux/7.3/0760-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch"
+        "patches/linux/7.3/0773-LOCAL-input-nt36532e-adaptive-filter-and-calibration.patch"
       ]
     }
   ]

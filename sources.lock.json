@@ -12,9 +12,9 @@
     "sunuefi": {
       "url": "https://github.com/slwyts/Project-SunUEFI.git",
       "ref": "main",
-      "commit": "6c7416b25c65667aae536f0a74d87b5fcab0a990",
+      "commit": "216a96351e8f22ed7a0e948fced6db9687151491",
       "role": "启动整合：UEFI、内核编排、rootfs 组装、打包、安装器",
-      "checked_date": "2026-12-21"
+      "checked_date": "2026-12-22"
     },
     "linux-piano": {
       "url": "https://github.com/blu-sharky/linux-piano.git",
