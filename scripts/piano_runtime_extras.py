@@ -170,7 +170,7 @@ def build(sources, output, package, put, sha256, run):
         put(lic, pw_payload / "usr/share/licenses/piano-phonewave" / lic.name)
     put(bat_src / "LICENSE", pw_payload / "usr/share/licenses/piano-phonewave/LICENSE")
 
-    package("piano-phonewave", pw_payload, output, version="0.1.0", release="2",
+    package("piano-phonewave", pw_payload, output, version="0.1.0", release="3",
             requires=("ffmpeg-piano", "mesa-libEGL", "mesa-libgbm",
                       "libbpf", "elfutils-libelf", "zlib-ng-compat", "curl"),
             license_expression="MIT AND Apache-2.0 AND GPL-2.0-only")

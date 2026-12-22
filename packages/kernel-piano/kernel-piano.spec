@@ -27,7 +27,7 @@
 
 Name:           kernel-piano
 Version:        7.3.10
-Release:        3.%{DEVICE_NAME}%{?dist}
+Release:        4.%{DEVICE_NAME}%{?dist}
 Summary:        Mainline Linux kernel with hardware fixes for Xiaomi Pad 8 Pro (piano)
 License:        GPL-2.0-only
 URL:            https://github.com/blu-sharky/linux-piano
@@ -163,6 +163,10 @@ depmod -a "$RELEASE" || exit 1
 /usr/lib/piano/piano-kernel-esp-update --release "$RELEASE" --manifest "$MANIFEST" || exit 1
 
 %changelog
+* Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 7.3.10-4.piano
+- 内核启用 CONFIG_FUNCTION_TRACER=y（自动开启 ARM64 DYNAMIC_FTRACE / BPF trampoline），
+  修复 phonewave/aleph2 等 sched_ext BPF 调度器附加 scx_lib_init_probe 时报 -ENOTSUPP
+
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 7.3.10-3.piano
 - piano-kernel-esp-update 写完新启动项后原子更新 /loader/loader.conf 的 default 行：
   SunUEFI 不支持 SetVariableRT（efivarfs 只读），缺 default 行时 systemd-boot 按版本
