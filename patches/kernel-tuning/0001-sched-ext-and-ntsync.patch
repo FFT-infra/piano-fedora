@@ -1,15 +1,25 @@
 diff --git a/tools/build_piano_full_kernel.py b/tools/build_piano_full_kernel.py
-index fbf395d..403bee3 100644
+index fbf395d..9a1e4c2 100644
 --- a/tools/build_piano_full_kernel.py
 +++ b/tools/build_piano_full_kernel.py
-@@ -135,6 +135,10 @@ FEDORA_OVERRIDES={'CONFIG_SECURITY_NETWORK':'y','CONFIG_SECURITY_SELINUX':'y',
+@@ -116,7 +116,9 @@ PLATFORM_OVERRIDES.update({key: 'm' for key in (
+     'CONFIG_NFT_REJECT', 'CONFIG_NFT_REJECT_INET',
+     'CONFIG_NFT_FIB_IPV4', 'CONFIG_NFT_FIB_IPV6', 'CONFIG_NFT_FIB_INET', 'CONFIG_NFT_COMPAT',
+     'CONFIG_CRYPTO_USER_API_HASH', 'CONFIG_CRYPTO_USER_API_SKCIPHER')})
+-PLATFORM_OVERRIDES.update({'CONFIG_FTRACE': 'y', 'CONFIG_ENABLE_DEFAULT_TRACERS': 'y'})
++# FUNCTION_TRACER selects GENERIC_TRACER + TRACING + ARM64 DYNAMIC_FTRACE / BPF
++# trampoline (needed by sched_ext fentry probes); ENABLE_DEFAULT_TRACERS depends on !GENERIC_TRACER.
++PLATFORM_OVERRIDES.update({'CONFIG_FTRACE': 'y', 'CONFIG_FUNCTION_TRACER': 'y'})
+ PLATFORM_OVERRIDES.update({'CONFIG_ANDROID_BINDER_IPC': 'y', 'CONFIG_ANDROID_BINDERFS': 'y',
+                            'CONFIG_ANDROID_BINDER_DEVICES': '"binder,hwbinder,vndbinder"'})
+ PLATFORM_OVERRIDES.update({key: 'y' for key in (
+@@ -135,6 +137,9 @@ FEDORA_OVERRIDES={'CONFIG_SECURITY_NETWORK':'y','CONFIG_SECURITY_SELINUX':'y',
  # off, so that modprobe attempt fails on every boot. Keep it a module: nothing
  # loads it on a default desktop, and SND is a module too.
  FEDORA_OVERRIDES.update({'CONFIG_SND_SEQUENCER':'m'})
-+# Enable sched_ext (SCX) + FUNCTION_TRACER (required on ARM64 for DYNAMIC_FTRACE
-+# / BPF trampoline so fentry probes such as aleph2's scx_lib_init_probe attach)
++# Enable sched_ext (SCX) for frame-aware BPF schedulers (e.g. phonewave/aleph2)
 +# and NTSYNC for ARM64 Wine/Proton/Steam compatibility.
-+FEDORA_OVERRIDES.update({'CONFIG_SCHED_CLASS_EXT':'y','CONFIG_FUNCTION_TRACER':'y','CONFIG_NTSYNC':'m'})
++FEDORA_OVERRIDES.update({'CONFIG_SCHED_CLASS_EXT':'y','CONFIG_NTSYNC':'m'})
  # Fedora firewalld and libvirt need connection tracking and NAT switched on. The
  # shared platform fragment already owns the nftables options themselves, so only
  # the switches it leaves at their defaults are named here: redefining one of its
