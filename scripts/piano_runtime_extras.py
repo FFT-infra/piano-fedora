@@ -36,8 +36,16 @@ def build(sources, output, package, put, sha256, run):
     (output / "rpms").mkdir(exist_ok=True)
     proofs = {}
 
+    cache_root = Path(os.environ["PIANO_RUST_CACHE"]).resolve() if os.environ.get("PIANO_RUST_CACHE") else None
+    def target_dir(name):
+        if cache_root is not None:
+            path = cache_root / name
+            path.mkdir(parents=True, exist_ok=True)
+            return path
+        return output / name
+
     _, source, pin = checked_copy(sources, "crosvm", output)
-    build = output / "crosvm-target"
+    build = target_dir("crosvm-target")
     env = dict(os.environ, CARGO_TARGET_DIR=str(build), CARGO_BUILD_JOBS=os.environ.get("PIANO_BUILD_JOBS", "2"))
     run(["cargo", "build", "--locked", "--release", "--no-default-features",
          "--features", "gunyah,net,balloon", "-p", "crosvm"], cwd=source, env=env)
@@ -58,14 +66,14 @@ def build(sources, output, package, put, sha256, run):
     run(["git", "apply", patch], cwd=source)
     # Upstream's lock omits the daemon/GUI; the reviewed complete lock is ours.
     shutil.copyfile(ROOT / "runtime/librevm/Cargo.lock", source / "Cargo.lock")
-    build = output / "librevm-target"
+    build = target_dir("librevm-target")
     env = dict(os.environ, CARGO_TARGET_DIR=str(build), CARGO_BUILD_JOBS=os.environ.get("PIANO_BUILD_JOBS", "2"))
     run(["cargo", "test", "--locked", "-p", "librevm-core", "-p", "librevm-ctl"], cwd=source, env=env)
     run(["cargo", "build", "--locked", "--release", "--workspace"], cwd=source, env=env)
     proofs["librevm"] = package_librevm(source, build, output, pin, patch, package, put, sha256)
 
     _, source, pin = checked_copy(sources, "phonewave", output)
-    pw_build = output / "phonewave-target"
+    pw_build = target_dir("phonewave-target")
     pw_env = dict(os.environ, CARGO_TARGET_DIR=str(pw_build),
                   CARGO_BUILD_JOBS=os.environ.get("PIANO_BUILD_JOBS", "2"))
     rust_services = (

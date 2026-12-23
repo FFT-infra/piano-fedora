@@ -81,6 +81,8 @@ jobs:
           if [ -n "$UEFI_RUN" ]; then uefi_args+=(--run-id "$UEFI_RUN"); fi
           # 模块与产品必须来自同一次 UEFI 构建：模块 ZIP 里的 fd/app/shim 就是
           # 这份产品的，混用别的 run 会让 Android 侧装的固件和 ESP 里的不一致。
+          # 未显式指定 uefi_run_id 时按 uefi 输入摘要自动匹配，避免误拿过期固件。
+          if [ -z "$UEFI_RUN" ]; then uefi_args+=(--require-digest uefi); fi
           python3 scripts/resolve-artifact-run.py --workflow build-uefi.yml \
             --artifact "$UEFI_ARTIFACT" --artifact uefi-module \
             --output-key uefi_run "${uefi_args[@]}"

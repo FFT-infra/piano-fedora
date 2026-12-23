@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Read-only check of SunUEFI firmware handoff capabilities visible to Linux.
+
+Checks the active device-tree fixups provided by SunUEFI (such as the read-only
+NVMEM foursemi-re25 speaker calibration and RTC offset nodes) and optional
+boot-request metadata, so users upgrading Linux via DNF can immediately see
+whether the UEFI core inside the hybrid BOOT partition matches current features.
+"""
+
+import argparse
+import json
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+DT_BASE = Path("/sys/firmware/devicetree/base")
+SCHED_EXT_STATE = Path("/sys/kernel/sched_ext/state")
+SCHED_EXT_OPS = Path("/sys/kernel/sched_ext/root/ops")
+
+
+def _has_nvmem_cell(dt_base, cell_prefix):
+    resmem = dt_base / "reserved-memory"
+    if not resmem.is_dir():
+        return None
+    for layout in sorted(resmem.glob("nvram@*/nvmem-layout")):
+        for child in sorted(layout.iterdir()):
+            if child.name.startswith(cell_prefix):
+                return str(child.relative_to(dt_base))
+    return None
+
+
+def _read_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+
+
+def _read_boot_request():
+    helper = shutil.which("sunuefi-next-boot") or shutil.which("piano-next-boot")
+    if not helper:
+        return None
+    try:
+        res = subprocess.run(
+            [helper, "status"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, timeout=5, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    try:
+        return json.loads(res.stdout)
+    except ValueError:
+        return {"raw": res.stdout.strip()}
+
+
+def inspect(dt_base=DT_BASE, *, boot_request=None,
+            sched_state=SCHED_EXT_STATE, sched_ops=SCHED_EXT_OPS):
+    dt_base = Path(dt_base)
+    foursemi = _has_nvmem_cell(dt_base, "foursemi-re25")
+    rtc_offset = _has_nvmem_cell(dt_base, "offset")
+    has_efi = Path("/sys/firmware/efi").is_dir()
+    checks = {
+        "foursemi_speaker_nvmem": {
+            "present": foursemi is not None,
+            "node": foursemi,
+            "impact": "Enables FourSemi speaker protection & 243 OEM gain (falls back safely to 235 if absent).",
+        },
+        "rtc_offset_nvmem": {
+            "present": rtc_offset is not None,
+            "node": rtc_offset,
+            "impact": "Preserves Android/Linux RTC offset across reboots.",
+        },
+    }
+    missing = [name for name, info in checks.items() if not info["present"]]
+    report = {
+        "kernel_release": platform.release(),
+        "efi_runtime": has_efi,
+        "uefi_handoff_complete": not missing,
+        "missing_handoffs": missing,
+        "checks": checks,
+        "sched_ext": {
+            "state": _read_text(sched_state),
+            "ops": _read_text(sched_ops),
+        },
+        "boot_request": boot_request if boot_request is not None else _read_boot_request(),
+    }
+    if missing:
+        report["upgrade_hint"] = (
+            "Your Linux kernel is newer than the SunUEFI core in the hybrid BOOT partition. "
+            "Install the latest SunUEFI-Piano-*.zip module in Android (KernelSU/SukiSU) and "
+            "run 'reinstall' to update UEFI without touching Linux data."
+        )
+    return report
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    ap.add_argument("--dt-base", type=Path, default=DT_BASE,
+                    help="Override /sys/firmware/devicetree/base (for offline testing)")
+    args = ap.parse_args(argv)
+    report = inspect(dt_base=args.dt_base)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0 if report["uefi_handoff_complete"] else 2
+
+    print(f"Kernel : {report['kernel_release']}")
+    scx = report["sched_ext"]
+    if scx["state"]:
+        print(f"sched_ext : {scx['state']} ({scx['ops'] or 'none'})")
+    for name, info in report["checks"].items():
+        mark = "OK" if info["present"] else "MISSING"
+        detail = info["node"] or info["impact"]
+        print(f"  [{mark:7s}] {name}: {detail}")
+    if report["uefi_handoff_complete"]:
+        print("Status : SunUEFI firmware handoff matches current Linux capabilities.")
+        return 0
+    print(f"Status : UEFI update recommended ({', '.join(report['missing_handoffs'])} missing).")
+    print(f"Hint   : {report['upgrade_hint']}")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

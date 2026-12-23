@@ -1,0 +1,53 @@
+name: ship
+
+# 顶层发布编排入口：按 build-inputs.py 摘要自动复用未变动的上游产物，
+# 缺失时才派发对应构建链，最后依次跑完五档 image -> bundle -> prepare-install。
+# 默认 dry_run=true，只打印复用/重建计划，不触发任何构建。
+on:
+  workflow_dispatch:
+    inputs:
+      desktop:
+        description: "all（五档）或单个桌面档（gnome / kde / niri / hyprland / denial）"
+        required: false
+        default: "all"
+      publish_copr:
+        description: "同时执行 publish-copr (execute=true)"
+        required: false
+        type: boolean
+        default: false
+      skip_reuse:
+        description: "强制重编全部共享链，不按输入摘要复用"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "仅打印复用计划，不真正派发下游 workflow"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  orchestrate:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run release pipeline orchestrator
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DESKTOP: ${{ inputs.desktop }}
+          PUBLISH_COPR: ${{ inputs.publish_copr }}
+          SKIP_REUSE: ${{ inputs.skip_reuse }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" --desktop "$DESKTOP")
+          if [ "$SKIP_REUSE" = "true" ]; then args+=(--skip-reuse); fi
+          if [ "$PUBLISH_COPR" = "true" ]; then args+=(--publish-copr); fi
+          if [ "$DRY_RUN" != "true" ]; then args+=(--execute); fi
+          python3 scripts/ship-pipeline.py "${args[@]}"
