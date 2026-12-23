@@ -139,7 +139,7 @@ QUPv3 SPI 上的红外发射器经 `ir_spi` 暴露 `/dev/lirc0`，可通过 `ir-
 
 ## Denial 桌面
 
-`denial` 与 `denial-flutter-engine` 直接从上游 `packages.denialwm.org` 的 Fedora `$releasever` 仓库安装，[不钉版本](desktops.md#第三方软件源)。两个包不进本仓库的 COPR；`denial` 档镜像写入 `/etc/yum.repos.d/denial.repo` 与 `/etc/pki/rpm-gpg/RPM-GPG-KEY-denial`，联网后可通过 `sudo dnf upgrade` 随上游升级（需要访问 `packages.denialwm.org`）。
+`denial` 与 `denial-flutter-engine` 直接从上游 `packages.denialwm.org` 的 Fedora `$releasever` 仓库安装，[不钉版本](desktops.md#外部软件源)。两个包不进本仓库的 COPR；`denial` 档镜像写入 `/etc/yum.repos.d/denial.repo` 与 `/etc/pki/rpm-gpg/RPM-GPG-KEY-denial`，联网后可通过 `sudo dnf upgrade` 随上游升级（需要访问 `packages.denialwm.org`）。
 
 实机记录对应参考平板经 COPR 就地升级至 `v45.14` 套件（`kernel-piano 7.3.10-5.piano`、`piano-runtime 0.2.0-13`、`piano-phonewave 0.1.0-4`）：greetd 默认拉起 `desktop` 壳以 Vulkan 渲染 `DSI-1`（3200×2136 @ 144 Hz），`deniald` 原生接管物理电源键，默认启用 `aleph2`（`sched_ext` 帧感知调度器），PipeWire / PulseAudio 播放、双麦立体声录音、锁屏景深 Vulkan 抠图与休眠唤醒均已实测通过且零 failed unit。物理翻转自动旋转与直接刷入 `denial` 镜像的新装冷启仍待验收。
 
