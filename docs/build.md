@@ -32,7 +32,14 @@ PIANO_TEST_SUNUEFI=build/test-sources/sunuefi make test
 
 ## CI 发布构建顺序
 
-各 workflow 通过输入 run id 显式衔接：
+推荐使用顶层编排器 `scripts/ship-pipeline.py`（或手动触发 `.github/workflows/ship.yml`，默认 `dry_run=true`）：它根据 `scripts/build-inputs.py` 计算每条共享链的输入摘要，直接复用已存在且未过期的成功 run，仅对输入变更的链按依赖波次派发并衔接下游五档桌面：
+
+```sh
+python3 scripts/ship-pipeline.py --ref main --desktop all          # 仅打印复用与构建计划
+python3 scripts/ship-pipeline.py --ref main --desktop all --execute
+```
+
+如需手工逐条触发，各 workflow 通过输入 run id 显式衔接：
 
 | 顺序 | Workflow | 依赖的成功 run |
 | --- | --- | --- |

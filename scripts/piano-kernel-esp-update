@@ -28,12 +28,14 @@ ESP 上留两代：刚写的 release 和更新前在用的那一个，正在运�
 6. 写审计记录。
 
 写到一半失败时，启动项引用的文件始终齐全：新 release 的条目最后才落，
-同 release 的文件逐个原子替换。已经装好但起不来的内核没有自动回滚。旧
-release 的条目还在，但它的模块树已被新包替换，回滚要先
-`dnf downgrade kernel-piano`。
+同 release 的文件逐个原子替换。`kernel-piano` 通过 `installonlypkg(kernel)`
+与 `installonly_limit = 2` 并存最近两代内核及各自完整的 `/usr/lib/modules/<release>/`
+模块树：新内核无法启动时，在 systemd-boot 菜单选择上一代即可带完整驱动正常进系统，
+再执行 `dnf remove kernel-piano-<旧/坏版本>` 由 `%preun` 调用 `--remove-release`
+清理对应 ESP 条目并把 `loader.conf` 的 `default` 切回当前运行内核。
 
-由 kernel-piano 的 `%posttrans` 调用；镜像构建（`dnf --installroot`）里没有
-ESP 载荷，那种环境直接跳过。
+由 kernel-piano 的 `%posttrans` 与 `%preun` 调用；镜像构建（`dnf --installroot`）
+里没有 ESP 载荷，那种环境直接跳过。
 """
 
 import argparse
@@ -73,6 +75,9 @@ UKI_STUB = Path(os.environ.get("PIANO_UKI_STUB",
 AUDIT_DIR = Path(os.environ.get("PIANO_KERNEL_ESP_STATE", "/var/lib/piano/kernel-esp"))
 BUILD_INITRAMFS = HERE / "build-initramfs.py"
 # kernel-piano 随包带的板级 DTB 与它的摘要，由 scripts/compose-board-dtb.py 合成。
+# 多内核 installonly 并存时按 NVRA 放在 usr/lib/piano/kernels/<nvra>/ 下；
+# 旧版本与遗留测试路径 usr/lib/piano/ 作为兼容回退。
+PACKAGED_KERNELS_DIR = "usr/lib/piano/kernels"
 PACKAGED_DTB = "usr/lib/piano/board.dtb"
 PACKAGED_DTB_MANIFEST = "usr/lib/piano/board-dtb.json"
 FDT_MAGIC = b"\xd0\x0d\xfe\xed"
@@ -125,14 +130,44 @@ def replace_atomically(source, target, backup):
     fsync_directory(target.parent)
 
 
-def packaged_dtb(root):
+def _resolve_dtb_dir(root, dtb_dir=None, manifest_name=None):
+    """定位本次升级对应的板级 DTB 目录（优先显式参数，再按 manifest NVRA，再兼容旧路径）。"""
+    root = Path(root)
+    if dtb_dir is not None:
+        return Path(dtb_dir)
+    if manifest_name:
+        base = Path(manifest_name).name
+        prefix, suffix = "kernel-manifest-", ".json"
+        if base.startswith(prefix) and base.endswith(suffix):
+            nvra = base[len(prefix):-len(suffix)]
+            candidate = root / PACKAGED_KERNELS_DIR / nvra
+            if (candidate / "board.dtb").is_file():
+                return candidate
+    legacy = root / Path(PACKAGED_DTB).parent
+    if (root / PACKAGED_DTB).is_file():
+        return legacy
+    kernels = root / PACKAGED_KERNELS_DIR
+    if kernels.is_dir():
+        candidates = sorted(p for p in kernels.iterdir()
+                            if p.is_dir() and (p / "board.dtb").is_file())
+        if len(candidates) == 1:
+            return candidates[0]
+        if len(candidates) > 1:
+            raise EspUpdateError(
+                "multiple packaged board DTB directories found; pass --dtb-dir or --manifest")
+    return legacy
+
+
+def packaged_dtb(root, dtb_dir=None, manifest_name=None):
     """随内核包发布的板级 DTB。摘要或 FDT 头不对就不让它进 ESP。
 
     设备固件只认 ESP 上这一份 DTB，写进一份残缺的等于写进一个起不来的启动项。
     """
-    path = Path(root) / PACKAGED_DTB
+    base = _resolve_dtb_dir(root, dtb_dir=dtb_dir, manifest_name=manifest_name)
+    path = base / "board.dtb"
+    manifest_path = base / "board-dtb.json"
     try:
-        manifest = json.loads((Path(root) / PACKAGED_DTB_MANIFEST).read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         data = path.read_bytes()
     except (OSError, ValueError) as exc:
         raise EspUpdateError(f"kernel package carries no usable board DTB: {exc}")
@@ -522,7 +557,104 @@ def update_uki(esp, current, image, initramfs, dtb, release, dry_run, record, ru
     return record
 
 
-def update(root, esp, release_expected=None, dry_run=False, manifest_name=None):
+def _other_manifest_owns_release(root, release, manifest_name=None):
+    """检查除 manifest_name 之外是否还有另一个已装 kernel-piano 指向同一 release。"""
+    manifest_dir = Path(root) / "usr/share/piano"
+    if not manifest_dir.is_dir():
+        return False
+    ignore = Path(manifest_name).name if manifest_name else None
+    for path in sorted(manifest_dir.glob("kernel-manifest-*.json")):
+        if ignore and path.name == ignore:
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if data.get("kernel_release") == release:
+            return True
+    return False
+
+
+def remove_release(root, esp, release, *, manifest_name=None, dry_run=False, running=None):
+    """安全卸载一个已移除 kernel-piano 对应的 ESP 条目与载荷。
+
+    三道保护，任一不满足就安全跳过而不破坏启动能力：
+    1. 不删除正在运行的内核（running）；
+    2. 不删除仍被另一个已安装 kernel-piano manifest 引用的 release；
+    3. 不删除 ESP 上最后一条可用启动项。
+    若 loader.conf 的 default 指向刚删掉的条目，原子切回当前运行内核或最新剩余项。
+    """
+    root, esp = Path(root), Path(esp)
+    running = os.uname().release if running is None else running
+    record = {"action": "remove", "release": release, "esp": str(esp), "dry_run": dry_run}
+    if release == running:
+        record.update(status="skipped", reason="running_kernel")
+        return record
+    if _other_manifest_owns_release(root, release, manifest_name):
+        record.update(status="skipped", reason="shared_release")
+        return record
+
+    entry_dir = esp / ENTRY_DIR
+    if entry_dir.is_dir():
+        usable = []
+        for entry in sorted(entry_dir.glob(ENTRY_PREFIX + "*.conf")):
+            fields = read_entry(entry)
+            ver = fields.get("version")
+            if ver and fields.get("linux") == f"/{BLS_PAYLOAD}/{ver}/linux":
+                usable.append((entry.stat().st_mtime, ver, entry))
+        matching = [row for row in usable if row[1] == release]
+        if not matching:
+            record.update(status="noop", reason="not_present", layout="bls")
+            return record
+        remaining = [row for row in usable if row[1] != release]
+        if not remaining:
+            record.update(status="skipped", reason="last_boot_entry", layout="bls")
+            return record
+        _, _, target_entry = matching[0]
+        payload = esp / BLS_PAYLOAD / release
+        record.update(status="removed", layout="bls", entry=str(target_entry))
+        if not dry_run:
+            target_entry.unlink(missing_ok=True)
+            if payload.is_dir():
+                shutil.rmtree(payload)
+        current_default = read_loader_default(esp)
+        if not current_default or current_default == target_entry.name:
+            running_match = [row for row in remaining if row[1] == running]
+            fallback = running_match[0][2] if running_match else max(remaining)[2]
+            update_loader_default(esp, fallback.name, dry_run, record)
+        return record
+
+    uki_dir = esp / UKI_PAYLOAD
+    if uki_dir.is_dir() and has_systemd_boot(esp):
+        ukis = sorted(uki_dir.glob(UKI_PREFIX + "*.efi"))
+        target_name = f"{UKI_PREFIX}{release}.efi"
+        matching = [u for u in ukis if u.name == target_name]
+        if not matching:
+            record.update(status="noop", reason="not_present", layout="uki")
+            return record
+        remaining = [u for u in ukis if u.name != target_name]
+        if not remaining:
+            record.update(status="skipped", reason="last_boot_entry", layout="uki")
+            return record
+        target = matching[0]
+        record.update(status="removed", layout="uki", uki=str(target))
+        if not dry_run:
+            target.unlink(missing_ok=True)
+            target.with_name(target.name + ".bak").unlink(missing_ok=True)
+        current_default = read_loader_default(esp)
+        if not current_default or current_default == target.name:
+            running_name = f"{UKI_PREFIX}{running}.efi"
+            running_match = [u for u in remaining if u.name == running_name]
+            fallback = running_match[0] if running_match else max(
+                remaining, key=lambda p: (p.stat().st_mtime, p.name))
+            update_loader_default(esp, fallback.name, dry_run, record)
+        return record
+
+    record.update(status="noop", reason="no_removable_layout")
+    return record
+
+
+def update(root, esp, release_expected=None, dry_run=False, manifest_name=None, dtb_dir=None):
     root, esp = Path(root), Path(esp)
     layout, current, fields = current_boot(esp)
     manifest, manifest_sha, image = inspect_installed_kernel(root, manifest=manifest_name)
@@ -532,7 +664,7 @@ def update(root, esp, release_expected=None, dry_run=False, manifest_name=None):
         raise EspUpdateError(
             f"installed kernel release {release} differs from the requested {release_expected}")
 
-    dtb = packaged_dtb(root)
+    dtb = packaged_dtb(root, dtb_dir=dtb_dir, manifest_name=manifest_name)
     record = {
         "release": release,
         "kernel_manifest_sha256": manifest_sha,
@@ -568,16 +700,26 @@ def main(argv=None):
     parser.add_argument("--release", help="断言刚装上的内核 release")
     parser.add_argument("--manifest", help="已安装内核的 manifest 文件名"
                                           "（installonly 下多版本共存时必填）")
+    parser.add_argument("--dtb-dir", help="包含 board.dtb 与 board-dtb.json 的目录"
+                                         "（默认从 --manifest 或 /usr/lib/piano 推导）")
+    parser.add_argument("--remove-release", help="安全清理指定旧内核 release 的 ESP 启动项与载荷")
     parser.add_argument("--dry-run", action="store_true", help="只校验与重建，不写 ESP")
     args = parser.parse_args(argv)
 
     try:
-        record = update(args.root, args.esp, args.release, args.dry_run, args.manifest)
+        if args.remove_release:
+            record = remove_release(
+                args.root, args.esp, args.remove_release,
+                manifest_name=args.manifest, dry_run=args.dry_run)
+        else:
+            record = update(
+                args.root, args.esp, args.release, args.dry_run,
+                args.manifest, dtb_dir=args.dtb_dir)
     except (EspUpdateError, ValueError, OSError, KeyError, ImportError) as exc:
         print(f"piano: kernel ESP update failed: {exc}", file=sys.stderr)
         return 2
 
-    if not record.get("dry_run"):
+    if not record.get("dry_run") and not args.remove_release:
         AUDIT_DIR.mkdir(parents=True, exist_ok=True)
         (AUDIT_DIR / f"{record['release']}.json").write_text(
             json.dumps(record, indent=2) + "\n", encoding="utf-8")

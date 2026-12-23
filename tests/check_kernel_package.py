@@ -54,10 +54,11 @@ def check_spec(failures):
         if token not in body:
             failures.append(f"kernel-piano.spec does not assert payload: {token!r}")
 
-    # 板级 DTB 随包发布，%posttrans 把它写进 ESP。缺它或缺摘要都不能出包。
+    # 板级 DTB 随包发布并按 NVRA 隔离在 /usr/lib/piano/kernels/%{version}-%{release}/，
+    # %posttrans 把它写进 ESP。缺它或缺摘要都不能出包。
+    nvra_dir = "%{_prefix}/lib/piano/kernels/%{version}-%{release}"
     for token in ("test -s board.dtb", "test -s board-dtb.json",
-                  "install -m 0644 board.dtb board-dtb.json %{buildroot}%{_prefix}/lib/piano/",
-                  "%{_prefix}/lib/piano/board.dtb", "%{_prefix}/lib/piano/board-dtb.json"):
+                  f"{nvra_dir}/board.dtb", f"{nvra_dir}/board-dtb.json"):
         if token not in body:
             failures.append(f"kernel-piano.spec does not ship the composed board DTB: {token!r}")
     # /boot/dtb 下那份是没叠 overlay 的 vendor DTB，CMA 与 UFS MCQ 都没有。
@@ -76,14 +77,14 @@ def check_spec(failures):
         failures.append("kernel-piano.spec does not disable strip; modules would "
                         "differ from the sealed kernel artifact")
 
-    # DNF 的 installonlypkgs 按包名或 provides 匹配。内核模块目录只由编译期
-    # release 决定，RPM Release 变化不改变目录名；提供任何一个 installonly
-    # 名字，dnf 就会把新 Release 当“再装一份”，在安装阶段撞 file conflict。
+    # 提供 installonlypkg(kernel) 实现双内核真实并存回滚，但仍不提供 Fedora
+    # 标准内核名，避免误满足发行版 kernel 依赖。
+    if not re.search(r"^Provides:\s+installonlypkg\(kernel\)\s*$", body, re.MULTILINE):
+        failures.append("kernel-piano.spec must provide installonlypkg(kernel) for dual-kernel rollback")
     for provided in ("kernel", "kernel-core", "kernel-modules", "kernel-modules-core"):
         if re.search(rf"^Provides:\s+{re.escape(provided)}\s*=", body, re.MULTILINE):
             failures.append(
-                f"kernel-piano.spec provides {provided}; dnf would treat a Release "
-                "bump as installonly and collide on the shared module tree")
+                f"kernel-piano.spec provides {provided}; use installonlypkg(kernel) instead")
 
     # 设备侧内核升级：%posttrans 重建 initramfs 并为新内核写 systemd-boot
     # 启动项（BLS 布局，可选 UKI）。镜像构建（dnf --installroot）里没有 ESP
@@ -102,13 +103,14 @@ def check_spec(failures):
         skip = script.split("exit 0", 1)[0]
         if "depmod" in skip or "piano-kernel-esp-update" in skip:
             failures.append("%posttrans must skip before depmod/repack when the ESP is absent")
-        for token in ("depmod", "piano-kernel-esp-update"):
+        for token in ("depmod", "piano-kernel-esp-update", "--manifest", "--dtb-dir"):
             if token not in script:
-                failures.append(f"%posttrans never runs {token}")
-        # manifest 名字带 NVRA。盘上留下多份时，%posttrans 必须点名刚装上的
-        # 那一份，否则工具会拒绝在多份之间猜。
-        if "--manifest" not in script:
-            failures.append("%posttrans does not name the manifest it just installed")
+                failures.append(f"%posttrans never runs/passes {token}")
+
+    # %preun 在淘汰旧内核或手动 dnf remove 时安全清理 ESP 条目。
+    preun = body.split("%preun", 1)
+    if len(preun) != 2 or "--remove-release" not in preun[1].split("%posttrans", 1)[0]:
+        failures.append("kernel-piano.spec %preun must call piano-kernel-esp-update --remove-release")
 
     # 实机教训（2026-10-22）：manifest 曾是固定路径 /usr/share/piano/
     # kernel-manifest.json。两个包同时拥有该路径时，rpm 报 "file ... conflicts
@@ -124,13 +126,18 @@ def check_spec(failures):
         failures.append("kernel-piano.spec must use the NVRA-named manifest in %install, "
                         "%files and %posttrans alike")
 
-    # 内核升级所需的那套工具必须随本包发布，且路径与 %posttrans 里的一致。
+    # 内核升级所需的那套工具按 NVRA 隔离在 /usr/lib/piano/kernels/%{version}-%{release}/，
+    # 不再占用固定路径，确保两代 kernel-piano 零路径冲突。
+    files_section = body.split("%files", 1)[1].split("%preun", 1)[0]
     for name in ("f2fs-disk-bootstrap", "piano-kernel-esp-update",
-                 "build-initramfs.py", "piano_artifacts.py"):
-        if f"%{{_prefix}}/lib/piano/{name}" not in body:
-            failures.append(f"kernel-piano.spec does not ship /usr/lib/piano/{name}")
-    if "/usr/lib/piano/piano-kernel-esp-update" not in body:
-        failures.append("%posttrans calls a path the package does not own")
+                 "build-initramfs.py", "piano_artifacts.py",
+                 "board.dtb", "board-dtb.json"):
+        if f"{nvra_dir}/{name}" not in files_section:
+            failures.append(f"kernel-piano.spec %files does not ship {nvra_dir}/{name}")
+        if re.search(rf"^\s*%{{_prefix}}/lib/piano/{re.escape(name)}\s*$", files_section, re.MULTILINE):
+            failures.append(f"kernel-piano.spec still owns fixed path /usr/lib/piano/{name}")
+    if f"TOOLDIR={nvra_dir}" not in body:
+        failures.append("%posttrans/%preun do not point TOOLDIR at the NVRA kernel directory")
 
     # v4l2loopback 由本包拥有：它给这一版内核编，落在该内核的模块树里。
     # 运行时不再产出第二份，否则 DNF 会因为双所有者中止事务。
@@ -238,9 +245,12 @@ def check_built_rpm(failures):
     if not vmlinuz:
         failures.append(f"{rpm.name} ships no /boot/vmlinuz")
     # rpm -ql lists directory entries too; only files can be size-checked.
-    dtb = [f for f in files if f == "/usr/lib/piano/board.dtb"]
-    if not dtb or "/usr/lib/piano/board-dtb.json" not in files:
-        failures.append(f"{rpm.name} ships no composed board DTB with its manifest")
+    dtb = [f for f in files
+           if re.match(r"^/usr/lib/piano/kernels/[^/]+/board\.dtb$", f)]
+    dtb_manifest = [f for f in files
+                    if re.match(r"^/usr/lib/piano/kernels/[^/]+/board-dtb\.json$", f)]
+    if len(dtb) != 1 or len(dtb_manifest) != 1:
+        failures.append(f"{rpm.name} ships no NVRA-scoped board DTB with its manifest")
     modules = [f for f in files if f.startswith("/usr/lib/modules/")]
     if not modules:
         failures.append(f"{rpm.name} ships no /usr/lib/modules")
@@ -746,6 +756,88 @@ def check_loader_default(failures):
             failures.append("failed loader.conf update left a temporary file behind")
 
 
+def check_installonly_and_remove_release(failures):
+    """installonly 双内核并存契约：NVRA 隔离的 DTB 解析、DNF5 limit=2 与 %preun 安全卸载。"""
+    limit_conf = ROOT / "packages/piano-fedora-configs/etc/dnf/libdnf5.conf.d/50-piano-kernel.conf"
+    if not limit_conf.is_file() or "installonly_limit = 2" not in limit_conf.read_text(encoding="utf-8"):
+        failures.append("piano-fedora-configs does not ship 50-piano-kernel.conf with installonly_limit = 2")
+    cfg_spec = (ROOT / "packages/piano-fedora-configs/piano-fedora-configs.spec").read_text(encoding="utf-8")
+    if "libdnf5.conf.d/50-piano-kernel.conf" not in cfg_spec:
+        failures.append("piano-fedora-configs.spec does not package 50-piano-kernel.conf")
+
+    updater = load_esp_update()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "root"
+        esp = Path(tmp) / "esp"
+        dtb_a, dtb_b = fake_fdt(b"dtb-a"), fake_fdt(b"dtb-b")
+        for nvra, data in (("7.3.10-6.piano.fc45", dtb_a), ("7.3.10-7.piano.fc45", dtb_b)):
+            d = root / "usr/lib/piano/kernels" / nvra
+            d.mkdir(parents=True)
+            (d / "board.dtb").write_bytes(data)
+            (d / "board-dtb.json").write_text(json.dumps(
+                {"sha256": hashlib.sha256(data).hexdigest()}))
+        # 多内核并存时按 manifest 名字解析对应的 NVRA DTB；不指明且多目录并存时必须拒绝。
+        got = updater.packaged_dtb(root, manifest_name="kernel-manifest-7.3.10-7.piano.fc45.json")
+        if got.read_bytes() != dtb_b:
+            failures.append("packaged_dtb did not resolve the NVRA-scoped DTB from manifest name")
+        try:
+            updater.packaged_dtb(root)
+        except updater.EspUpdateError:
+            pass
+        else:
+            failures.append("packaged_dtb guessed between two coinstalled NVRA kernel DTB directories")
+
+        # %preun --remove-release 的三道保护与 loader.conf default 回退。
+        rel_good = "7.3.10-piano-sunuefi-cachy-optimize-b100-gaaaa"
+        rel_bad = "7.3.10-piano-sunuefi-cachy-optimize-b200-gbbbb"
+        bls_entry(esp, rel_good)
+        bls_entry(esp, rel_bad)
+        loader = esp / "loader" / "loader.conf"
+        loader.write_text(f"timeout 3\ndefault linux-{rel_bad}.conf\n", encoding="utf-8")
+
+        # 1. 不删正在运行的内核。
+        r1 = updater.remove_release(root, esp, rel_good, running=rel_good)
+        if r1.get("status") != "skipped" or r1.get("reason") != "running_kernel":
+            failures.append(f"remove_release did not guard running kernel: {r1}")
+        if not (esp / "loader/entries" / f"linux-{rel_good}.conf").is_file():
+            failures.append("remove_release deleted the running kernel's boot entry")
+
+        # 2. 若另一个已装 manifest 仍引用该 release（同核重打），不删 ESP 条目。
+        mdir = root / "usr/share/piano"
+        mdir.mkdir(parents=True)
+        (mdir / "kernel-manifest-7.3.10-6.piano.fc45.json").write_text(
+            json.dumps({"kernel_release": rel_bad}))
+        (mdir / "kernel-manifest-7.3.10-7.piano.fc45.json").write_text(
+            json.dumps({"kernel_release": rel_bad}))
+        r2 = updater.remove_release(
+            root, esp, rel_bad,
+            manifest_name="kernel-manifest-7.3.10-6.piano.fc45.json",
+            running=rel_good)
+        if r2.get("status") != "skipped" or r2.get("reason") != "shared_release":
+            failures.append(f"remove_release did not guard shared release: {r2}")
+
+        # 3. 真正卸载坏内核（已从老内核启动，只剩它自己引用 rel_bad）：删除坏内核条目，
+        #    且 loader.conf default 切回当前运行的 rel_good。
+        (mdir / "kernel-manifest-7.3.10-6.piano.fc45.json").unlink()
+        r3 = updater.remove_release(
+            root, esp, rel_bad,
+            manifest_name="kernel-manifest-7.3.10-7.piano.fc45.json",
+            running=rel_good)
+        if r3.get("status") != "removed":
+            failures.append(f"remove_release failed to remove bad kernel: {r3}")
+        if (esp / "loader/entries" / f"linux-{rel_bad}.conf").exists() or (esp / "linux" / rel_bad).exists():
+            failures.append("remove_release left bad kernel entry or payload behind")
+        if updater.read_loader_default(esp) != f"linux-{rel_good}.conf":
+            failures.append(f"remove_release did not switch default back to running kernel: {loader.read_text()!r}")
+
+        # 4. 绝不删掉 ESP 上最后一条启动项（即使传的不是 running）。
+        r4 = updater.remove_release(root, esp, rel_good, running="other-release")
+        if r4.get("status") != "skipped" or r4.get("reason") != "last_boot_entry":
+            failures.append(f"remove_release did not guard the last boot entry: {r4}")
+        if not (esp / "loader/entries" / f"linux-{rel_good}.conf").is_file():
+            failures.append("remove_release deleted the last remaining boot entry")
+
+
 def main():
     failures = []
     check_spec(failures)
@@ -755,6 +847,7 @@ def main():
     check_loader_default(failures)
     check_packaged_dtb(failures)
     check_same_release_rewrite(failures)
+    check_installonly_and_remove_release(failures)
     check_built_rpm(failures)
     if failures:
         for item in failures:

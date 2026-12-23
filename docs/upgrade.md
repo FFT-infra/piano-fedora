@@ -14,10 +14,11 @@ sudo dnf upgrade --refresh
 
 `kernel-piano` 的 `%posttrans` 会在事务收尾时执行 `depmod`、重建 initramfs，并按 ESP 当前布局更新启动项（BLS 写 `/linux/<release>/` 与 loader 条目；单 UKI 用 `systemd-ukify` 重打 PE 并保留 `sunuefi.efi.bak`）。板级 DTB 来自新装上的 `kernel-piano`，升级日志写入 `/var/lib/piano/kernel-esp/<release>.json`。写入 ESP 前若失败，现有启动项保持不动。
 
-**升级失败回滚**：内核按普通包覆盖安装（旧模块树会被替换），因此回滚不能只切启动项，需降级 RPM 或还原 `.bak`（详见 [COPR 软件源](copr-repository.md#启用与日常操作)）：
+**升级失败回滚**：系统默认通过 DNF5 `installonly_limit = 2` 并存最近两代 `kernel-piano` 与各自完整的 `/usr/lib/modules/<release>/`。新内核起不来时，在 systemd-boot 菜单选择上一代即可带完整驱动进系统，再卸载问题版本由 `%preun` 自动清理 ESP 条目并切回默认启动项（详见 [COPR 软件源](copr-repository.md#内核在线升级与回滚细节)）：
 
 ```sh
-sudo dnf downgrade kernel-piano
+rpm -q kernel-piano
+sudo dnf remove kernel-piano-<问题版本>
 # 若为单 UKI 布局，同时还原备份内核：
 sudo cp /boot/efi/EFI/Linux/sunuefi.efi.bak /boot/efi/EFI/Linux/sunuefi.efi
 ```
@@ -62,7 +63,11 @@ sudo cp /boot/efi/EFI/Linux/sunuefi.efi.bak /boot/efi/EFI/Linux/sunuefi.efi
 
 ### 3. 单独升级 UEFI 固件与引导助手
 
-UEFI 固件位于活动槽合体 BOOT 内，不在 ESP 里，也不受 `dnf upgrade` 管理。
+UEFI 固件位于活动槽合体 BOOT 内，不在 ESP 里，也不受 `dnf upgrade` 管理。在 Linux 中可随时运行只读自检命令确认活动槽 UEFI 与当前内核能力是否齐平（如 FourSemi 扬声器只读 NVMEM 校准、RTC 偏移及 `sched_ext` 状态）：
+
+```sh
+piano-firmware-check
+```
 
 - **更新引导助手与固件核心**：从新版 Release 归档取 `sunuefi-module.zip`（含 `patches/uefi-ufs` 与 `patches/uefi-dwc3-halt` 补丁，勿与上游未打补丁模块混用），在 Android 的 KernelSU/SukiSU 中安装并重启生效。
 - **单独刷写 ESP 镜像**：仅在当前 root 里 `/usr/lib/modules/` 已有与新版归档一致的内核版本时执行（否则 initramfs 找不到模块会掉进救援 shell）：

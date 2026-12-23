@@ -755,7 +755,7 @@ def check_bundle_dtb_matches_kernel_package():
     workflow = ".github/workflows/build-bundle.yml"
     body = step_body(workflow, "Require the ESP and kernel-piano to carry the same board DTB")
     assert '"::/linux/$release/board.dtb"' in body, "the gate does not read the DTB the ESP boots"
-    assert "cmp build/esp-board.dtb build/device-root/rootfs/usr/lib/piano/board.dtb" in body, (
+    assert 'cmp build/esp-board.dtb "${dtb_dirs[0]}/board.dtb"' in body, (
         "the gate does not compare the ESP DTB with the one kernel-piano ships")
     text = (ROOT / workflow).read_text()
     assert text.index("Create the ESP with the Linux UKI") \

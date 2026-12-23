@@ -27,7 +27,7 @@
 
 Name:           kernel-piano
 Version:        7.3.10
-Release:        5.%{DEVICE_NAME}%{?dist}
+Release:        6.%{DEVICE_NAME}%{?dist}
 Summary:        Mainline Linux kernel with hardware fixes for Xiaomi Pad 8 Pro (piano)
 License:        GPL-2.0-only
 URL:            https://github.com/blu-sharky/linux-piano
@@ -36,12 +36,14 @@ Source0:        %{kernel_payload_tar}
 
 ExclusiveArch:  aarch64
 
-# 不提供 kernel / kernel-core / kernel-modules / kernel-modules-core。DNF 的
-# installonly 按这些 provides 匹配，会把新的 Release 当成再装一份内核；模块树
-# 的目录只由编译期 release 决定（7.3.3-piano-sunuefi-cachy-optimize），两个
-# Release 指向同一批文件，事务在安装阶段直接报 file conflict。这里按普通包
-# 升级，%posttrans 仍在事务收尾时重建 initramfs 并为新内核写 systemd-boot
-# 启动项（BLS 布局；ESP 是可选 UKI 布局时写版本化 UKI）。
+# 提供 installonlypkg(kernel) 让 DNF5 将 kernel-piano 纳入多内核并存（配合
+# piano-fedora-configs 的 /etc/dnf/libdnf5.conf.d/50-piano-kernel.conf
+# installonly_limit = 2）。不提供 kernel / kernel-core / kernel-modules /
+# kernel-modules-core，避免误满足发行版标准内核依赖。
+# Linux 7.3.10 起每次内核构建的 release 自带 -b<epoch>-g<sha>（模块树目录互不冲突），
+# 随包的工具与板级 DTB 也全部按 NVRA 装在 /usr/lib/piano/kernels/%{version}-%{release}/，
+# 两代内核与各自完整的模块树可在设备端真实并存回滚。
+Provides:       installonlypkg(kernel)
 
 Requires:       dracut
 Requires:       qbootctl
@@ -114,18 +116,18 @@ if [ -f manifest.json ]; then
         %{buildroot}%{_datadir}/piano/kernel-manifest-%{version}-%{release}.json
 fi
 
-# 设备侧重建 initramfs 与重打 ESP UKI 的那套工具。它们必须和内核同版本发布：
-# UKI 段布局、manifest 判据都是跟这个内核一起演进的，分开升级会出现两套契约。
-install -d %{buildroot}%{_prefix}/lib/piano
+# 设备侧重建 initramfs 与重打 ESP 的工具及板级 DTB 全部按 NVRA 隔离在
+# /usr/lib/piano/kernels/%{version}-%{release}/：既保持与本版内核同版本发布，
+# 又确保 installonly 多内核并存时零路径冲突。板级 DTB 放在模块树之外，避免
+# build-image 逐文件比对模块树时多出额外文件。
+install -d %{buildroot}%{_prefix}/lib/piano/kernels/%{version}-%{release}
 install -m 0755 piano-tools/f2fs-disk-bootstrap \
-               piano-tools/piano-kernel-esp-update %{buildroot}%{_prefix}/lib/piano/
+               piano-tools/piano-kernel-esp-update \
+               %{buildroot}%{_prefix}/lib/piano/kernels/%{version}-%{release}/
 install -m 0644 piano-tools/build-initramfs.py \
-               piano-tools/piano_artifacts.py %{buildroot}%{_prefix}/lib/piano/
-
-# 板级 DTB 与内核同一个 pin 合成（scripts/compose-board-dtb.py），%posttrans 把它
-# 写进 ESP。放在模块树之外：build-image 拿模块树与封存的内核产物逐文件比对，
-# 多一个文件就不相等。
-install -m 0644 board.dtb board-dtb.json %{buildroot}%{_prefix}/lib/piano/
+               piano-tools/piano_artifacts.py \
+               board.dtb board-dtb.json \
+               %{buildroot}%{_prefix}/lib/piano/kernels/%{version}-%{release}/
 
 %files
 /boot/vmlinuz-%{version}-%{release}
@@ -135,12 +137,30 @@ install -m 0644 board.dtb board-dtb.json %{buildroot}%{_prefix}/lib/piano/
 # 编译，模块树的名字就是本内核的 release。piano-runtime 不再提供第二份。
 %{_prefix}/lib/modules/*
 %{_datadir}/piano/kernel-manifest-%{version}-%{release}.json
-%{_prefix}/lib/piano/f2fs-disk-bootstrap
-%{_prefix}/lib/piano/piano-kernel-esp-update
-%{_prefix}/lib/piano/build-initramfs.py
-%{_prefix}/lib/piano/piano_artifacts.py
-%{_prefix}/lib/piano/board.dtb
-%{_prefix}/lib/piano/board-dtb.json
+%dir %{_prefix}/lib/piano/kernels/%{version}-%{release}
+%{_prefix}/lib/piano/kernels/%{version}-%{release}/f2fs-disk-bootstrap
+%{_prefix}/lib/piano/kernels/%{version}-%{release}/piano-kernel-esp-update
+%{_prefix}/lib/piano/kernels/%{version}-%{release}/build-initramfs.py
+%{_prefix}/lib/piano/kernels/%{version}-%{release}/piano_artifacts.py
+%{_prefix}/lib/piano/kernels/%{version}-%{release}/board.dtb
+%{_prefix}/lib/piano/kernels/%{version}-%{release}/board-dtb.json
+
+%preun
+# installonly 淘汰旧内核或用户手动 dnf remove 坏内核时，安全清理它对应的 ESP
+# 启动项并按需把 loader.conf default 切回当前运行内核。工具内置三道保护
+# （不删正在运行的内核、不删最后一条启动项、不删仍被其他 manifest 引用的 release）。
+ESP=/boot/efi
+if [ ! -d "$ESP/loader/entries" ] && [ ! -d "$ESP/EFI/Linux" ]; then
+    exit 0
+fi
+MANIFEST=%{_datadir}/piano/kernel-manifest-%{version}-%{release}.json
+TOOLDIR=%{_prefix}/lib/piano/kernels/%{version}-%{release}
+if [ -f "$MANIFEST" ] && [ -x "$TOOLDIR/piano-kernel-esp-update" ]; then
+    RELEASE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["kernel_release"])' "$MANIFEST" 2>/dev/null || true)
+    if [ -n "$RELEASE" ]; then
+        "$TOOLDIR/piano-kernel-esp-update" --remove-release "$RELEASE" --manifest "$MANIFEST" || :
+    fi
+fi
 
 %posttrans
 # 设备侧升级：depmod 之后重建 initramfs，再为刚装上的内核写一条 systemd-boot
@@ -152,17 +172,23 @@ if [ ! -d "$ESP/loader/entries" ] && [ ! -d "$ESP/EFI/Linux" ]; then
     echo "piano: no ESP boot entries at $ESP; skipping the boot entry update"
     exit 0
 fi
-# manifest 按 NVRA 各存一份，盘上可能留着旧版本。这里读刚装上的那份：
-# %{version}-%{release} 在构建时就已展开成这一版的字符串。
+# manifest 与工具均按 NVRA 存放，盘上在 installonly 下会并存两代。这里显式点名
+# 刚装上的这一份，不让工具在多份之间猜。
 MANIFEST=%{_datadir}/piano/kernel-manifest-%{version}-%{release}.json
+TOOLDIR=%{_prefix}/lib/piano/kernels/%{version}-%{release}
 [ -f "$MANIFEST" ] || exit 1
 RELEASE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["kernel_release"])' "$MANIFEST") || exit 1
 [ -d "/usr/lib/modules/$RELEASE" ] || exit 1
 depmod -a "$RELEASE" || exit 1
-# 点名本包的 manifest，不让工具在盘上留下的多份之间猜。
-/usr/lib/piano/piano-kernel-esp-update --release "$RELEASE" --manifest "$MANIFEST" || exit 1
+"$TOOLDIR/piano-kernel-esp-update" --release "$RELEASE" --manifest "$MANIFEST" --dtb-dir "$TOOLDIR" || exit 1
 
 %changelog
+* Wed Dec 23 2026 FFT-infra <dev@piano.invalid> - 7.3.10-6.piano
+- 启用 DNF5 双内核 installonly 真实回滚：新增 Provides: installonlypkg(kernel)，
+  将随包工具与 board.dtb/board-dtb.json 迁入按 NVRA 隔离的
+  /usr/lib/piano/kernels/%{version}-%{release}/ 目录，并新增 %preun 安全清理钩子
+  （piano-kernel-esp-update --remove-release），确保旧内核在 systemd-boot 回退时
+  保留完整 /usr/lib/modules/<release>/ 模块树且卸载坏内核时自动切回 loader.conf default
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 7.3.10-5.piano
 - 跟到 SunUEFI 216a9635：合入 FourSemi 扬声器保护与只读 NVMEM 电阻校准回读、
   Dolby DAP 播放预增益联动、双侧边麦克风立体声录音与原厂降噪、合盖后触控板

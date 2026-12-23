@@ -86,7 +86,7 @@ def check_bundle_uses_the_packaged_dtb():
         "build-bundle does not verify the packaged board DTB")
     assert "cmp build/board-dtb/board.dtb build/kernel/board.dtb" in workflow, (
         "build-bundle does not assert packaged board DTB equals kernel board DTB")
-    assert "cmp build/esp-board.dtb build/device-root/rootfs/usr/lib/piano/board.dtb" in workflow, (
+    assert 'cmp build/esp-board.dtb "${dtb_dirs[0]}/board.dtb"' in workflow, (
         "build-bundle does not assert ESP board DTB equals kernel-piano board DTB")
 
 

@@ -35,6 +35,7 @@ F2FS 镜像打包不走 `f2fs-tools` 的 `sload -P`（它会丢掉 xattr、ACL �
 | `package-install.yml` | `host-check` 复用 | 打包校验后的 `root-install-<desktop>` |
 | `publish-copr.yml` | 手动 | 从矩阵与运行时 SRPM 向主 COPR 提交源码重建 |
 | `publish-copr-extras.yml` | 手动 | 从 extras SRPM 向可选 `xinyang26/piano-fedora-extras` 提交源码重建 |
+| `ship.yml` | 手动 | 顶层发布编排（调用 `scripts/ship-pipeline.py`，默认 `dry_run=true`）：按 `build-inputs.py` 摘要复用未变更共享链，按波次自动派发缺失链与五档桌面 |
 | `release.yml` | 手动 | 按 tag commit 校验并打包五档归档、sidecar 与 provenance |
 | `verify-f2fs.yml` | push / PR | 小 fixture 的 F2FS 元数据往返测试 |
 | `upstream-watch.yml` | 每周一 | 巡检上游漂移并开/关 issue，不自动改 pin |

@@ -6,7 +6,7 @@
 
 Name:           piano-fedora-configs
 Version:        0.1.0
-Release:        26%{?dist}
+Release:        27%{?dist}
 Summary:        System configuration, hardware fixes and power management for Xiaomi Pad 8 Pro (piano)
 License:        MIT AND BSD-2-Clause-Patent AND GPL-2.0-only
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -88,6 +88,7 @@ ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 # exclude=kernel-piano，noreplace 会把它留成旧文件，升级永远拿不到内核。
 # 与下面看门狗那条是同一个理由：要换掉的是文件内容，不是保护本地改动。
 %config %{_sysconfdir}/yum.repos.d/piano-fedora-copr.repo
+%config(noreplace) %{_sysconfdir}/dnf/libdnf5.conf.d/50-piano-kernel.conf
 %config(noreplace) %{_sysconfdir}/chrony.d/piano.conf
 %config(noreplace) %{_sysconfdir}/systemd/system/qbootctl.service.d/piano.conf
 %config(noreplace) %{_sysconfdir}/systemd/sleep.conf.d/piano.conf
@@ -219,6 +220,10 @@ if [ -d /run/systemd/system ]; then
 fi
 
 %changelog
+* Wed Dec 23 2026 FFT-infra <dev@piano.invalid> - 0.1.0-27
+- 新增 /etc/dnf/libdnf5.conf.d/50-piano-kernel.conf（installonly_limit = 2），配合
+  kernel-piano 的 Provides: installonlypkg(kernel) 在 512 MiB ESP 下安全保留最近两代内核
+
 * Wed Dec 23 2026 FFT-infra <dev@piano.invalid> - 0.1.0-26
 - 新增只读自检命令 piano-firmware-check：核对 SunUEFI 传递给 Linux 设备树的只读
   NVMEM 节点（foursemi-re25 四路扬声器电阻校准、RTC 偏移）与 sched_ext 状态，
