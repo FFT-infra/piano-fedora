@@ -139,7 +139,11 @@ def main():
     shutil.copytree(sun / "upstream/v4l2loopback", loop,
                     ignore=shutil.ignore_patterns(".git"))
     patches = apply_patch_series(sun / "patches/v4l2loopback/0.15.4/series.json", loop)
-    run([*command, "-j4", "M=" + str(loop), "modules"], env=kernel_env)
+    loop_env = dict(kernel_env,
+                    KBUILD_BUILD_TIMESTAMP="1970-01-01 00:00:00 UTC",
+                    KBUILD_BUILD_USER="piano",
+                    KBUILD_BUILD_HOST="piano")
+    run([*command, "-j4", "M=" + str(loop), "modules"], env=loop_env)
     module = loop / "v4l2loopback.ko"
     release = subprocess.check_output(["modinfo", "-F", "vermagic", str(module)], text=True, env=kernel_env)
     if release.split()[0] != record["kernel_release"]:

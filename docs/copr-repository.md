@@ -29,21 +29,22 @@ sudo dnf downgrade --repo fedora piano-fedora-configs      # 单个包回退 Fed
 
 ## 内核在线升级与回滚细节
 
-`kernel-piano` 故意不声明 `Provides: kernel` / `kernel-core`，使其按普通包原地替换（若作为 installonly 包，同一编译期模块目录会产生文件冲突）。
+`kernel-piano` 声明 `Provides: installonlypkg(kernel)`（不提供 `kernel` / `kernel-core`，避免误满足发行版标准内核依赖），配合 `piano-fedora-configs` 预置的 `/etc/dnf/libdnf5.conf.d/50-piano-kernel.conf`（`installonly_limit = 2`），DNF5 会并存最近两代内核与各自完整的 `/usr/lib/modules/<release>/` 模块树。每个版本的升级工具与板级 DTB 按 NVRA 隔离在 `/usr/lib/piano/kernels/<nvra>/`，两代内核零路径冲突。
 
-事务末尾的 `%posttrans` 会运行 `depmod -a <release>`、用新内核重建 initramfs，并同步 `/usr/lib/piano/board.dtb` 与新载荷到 ESP：
+事务末尾的 `%posttrans` 会运行 `depmod -a <release>`、用新内核重建 initramfs，并同步 `/usr/lib/piano/kernels/<nvra>/board.dtb` 与新载荷到 ESP：
 
-- **BLS 布局**（带 `systemd-boot`）：写 `/linux/<release>/` 与 `/loader/entries/linux-<release>.conf`，仅保留当前、更新前与正在运行的内核条目，不动非 piano 启动项。
+- **BLS 布局**（带 `systemd-boot`）：写 `/linux/<release>/` 与 `/loader/entries/linux-<release>.conf`，原子更新 `/loader/loader.conf` 的 `default` 行指向新内核，仅保留当前、更新前与正在运行的内核条目，不动非 piano 启动项。
 - **UKI 布局**：重打包含 `.linux` / `.initrd` / `.dtb` / `.cmdline` / `.osrel` / `.uname` 的 PE 文件（先写 `.new` 并核对六个节区，再备份旧文件为 `.bak` 后原子替换 `sunuefi.efi`）。
 
 写 ESP 前任一步出错即中止且不修改 ESP。
 
 `kernel-piano` 7.3.3-12 之前的板级 DTB 没有 SoC 降频映射，内核过热时不降频。系统还跑在这种设备树上时（升级后没重启、ESP 没写成、从上一代启动项启动），`piano-thermal-guard` 把 CPU 与 GPU 上限压在省电档，`tuned.service` 不启动，电源模式开关不可用；重启进新设备树后恢复。
 
-因为旧模块目录在 RPM 升级时已被移除，`dnf history undo` 或仅还原 `.bak` 都不足以让旧内核完整工作，回滚须先降级包：
+新内核无法启动时，直接在 systemd-boot 菜单选择上一代条目即可带完整模块树正常进入系统；进系统后卸载问题内核，`%preun` 会自动清理对应 ESP 条目并把 `loader.conf` 的 `default` 切回当前运行内核（内置保护：绝不删除正在运行的内核或最后一条可用启动项）：
 
 ```sh
-sudo dnf downgrade kernel-piano
+rpm -q kernel-piano                                        # 查看当前并存的两代内核
+sudo dnf remove kernel-piano-<问题版本>                     # 卸载问题内核并自动切回默认启动项
 # 若 ESP 为单 UKI 布局：
 sudo cp /boot/efi/EFI/Linux/sunuefi.efi.bak /boot/efi/EFI/Linux/sunuefi.efi
 ```

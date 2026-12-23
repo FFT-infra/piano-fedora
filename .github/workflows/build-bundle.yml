@@ -244,11 +244,14 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$ESP_SIZE_MIB"
-          # 板级 DTB 由内核 Kbuild 产出并随 kernel-piano 进 rootfs。先按随包的
-          # manifest 核对，再确认它与 build/kernel/board.dtb 逐字节相等。
+          # 板级 DTB 由内核 Kbuild 产出并随 kernel-piano 装在按 NVRA 隔离的
+          # /usr/lib/piano/kernels/<nvra>/ 目录。先按随包 manifest 核对，再确认它
+          # 与 build/kernel/board.dtb 逐字节相等。
+          dtb_dirs=(build/device-root/rootfs/usr/lib/piano/kernels/*)
+          test "${#dtb_dirs[@]}" -eq 1 && test -f "${dtb_dirs[0]}/board.dtb"
           sudo install -D -m 0644 -o "$(id -u)" -g "$(id -g)" -t build/board-dtb \
-            build/device-root/rootfs/usr/lib/piano/board.dtb \
-            build/device-root/rootfs/usr/lib/piano/board-dtb.json
+            "${dtb_dirs[0]}/board.dtb" \
+            "${dtb_dirs[0]}/board-dtb.json"
           python3 scripts/compose-board-dtb.py --verify build/board-dtb >/dev/null
           cmp build/board-dtb/board.dtb build/kernel/board.dtb
           # stock Android BOOT 包装仍要求本机当前 BOOT，通用包不冒充已部署合体 BOOT。
@@ -268,9 +271,11 @@ jobs:
           # 上游打包工具拿到 DTB 后还会再做一遍主线绑定归一，这道门证明它没有
           # 改动已经归一过的树：两份不等就意味着装机与升级后的设备树不一样。
           release=$(python3 -c 'import json; print(json.load(open("build/kernel/manifest.json"))["kernel_release"])')
+          dtb_dirs=(build/device-root/rootfs/usr/lib/piano/kernels/*)
+          test "${#dtb_dirs[@]}" -eq 1 && test -f "${dtb_dirs[0]}/board.dtb"
           sudo env MTOOLS_SKIP_CHECK=1 mcopy -n -i build/packaged/esp.img \
             "::/linux/$release/board.dtb" build/esp-board.dtb
-          sudo cmp build/esp-board.dtb build/device-root/rootfs/usr/lib/piano/board.dtb
+          sudo cmp build/esp-board.dtb "${dtb_dirs[0]}/board.dtb"
           sudo rm -f build/esp-board.dtb
 
       - name: Assemble and verify the delivery set
