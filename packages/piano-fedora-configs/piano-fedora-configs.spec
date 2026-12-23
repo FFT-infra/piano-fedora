@@ -6,7 +6,7 @@
 
 Name:           piano-fedora-configs
 Version:        0.1.0
-Release:        25%{?dist}
+Release:        26%{?dist}
 Summary:        System configuration, hardware fixes and power management for Xiaomi Pad 8 Pro (piano)
 License:        MIT AND BSD-2-Clause-Patent AND GPL-2.0-only
 URL:            https://github.com/FFT-infra/piano-fedora
@@ -154,6 +154,7 @@ ln -s sunuefi-next-boot %{buildroot}%{_bindir}/piano-next-boot
 
 %{_bindir}/piano-charge-policy
 %{_bindir}/piano-collect-boot
+%{_bindir}/piano-firmware-check
 %{_bindir}/sunuefi-next-boot
 %{_bindir}/piano-next-boot
 %{_libexecdir}/sunuefi-next-boot-helper
@@ -218,6 +219,11 @@ if [ -d /run/systemd/system ]; then
 fi
 
 %changelog
+* Wed Dec 23 2026 FFT-infra <dev@piano.invalid> - 0.1.0-26
+- 新增只读自检命令 piano-firmware-check：核对 SunUEFI 传递给 Linux 设备树的只读
+  NVMEM 节点（foursemi-re25 四路扬声器电阻校准、RTC 偏移）与 sched_ext 状态，
+  当用户仅通过 DNF 升级 Linux 而活动槽 UEFI 核心滞后时给出明确升级提示
+
 * Tue Dec 22 2026 FFT-infra <dev@piano.invalid> - 0.1.0-25
 - 接入 chrony（chronyd.service + /etc/chrony.d/piano.conf makestep）并将 piano-clock-restore/save
   升级为基于 PMIC rtc0 增量偏移计算，离线关机后也能准确还原时间

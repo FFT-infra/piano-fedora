@@ -21,6 +21,7 @@ build_inputs = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(build_inputs)
 
 PRODUCER_CHAINS = {
+    "build-uefi.yml": "uefi",
     "build-kernel.yml": "kernel",
     "build-mesa.yml": "mesa",
     "build-ffmpeg.yml": "ffmpeg",
@@ -106,10 +107,11 @@ def test_digest_tracks_only_declared_inputs():
             assert build_inputs.digest("kernel", root) != kernel
             kernel = build_inputs.digest("kernel", root)
 
-            # 解释器产物不是输入：谁在这棵树里跑过一次 python，摘要都不能变，
-            # 否则同一个 commit 在 CI 与本机会算出不同的值。
+            # 解释器产物与目录内纯说明 Markdown 不是输入：谁在这棵树里跑过
+            # 一次 python 或改了一句 README，摘要都不能变。
             (root / "patches/__pycache__").mkdir()
             (root / "patches/__pycache__/a.cpython-313.pyc").write_bytes(b"\x00pyc")
+            (root / "patches/README.md").write_text("# docs only\n")
             assert build_inputs.digest("kernel", root) == kernel
 
             # 只属于 rpms 的输入：kernel 不动，rpms 变。
@@ -241,11 +243,26 @@ def test_consumers_require_the_upstream_digest():
     runtime = (ROOT / ".github/workflows/build-device-runtime.yml").read_text()
     rootfs = (ROOT / ".github/workflows/build-rootfs.yml").read_text()
     image = (ROOT / ".github/workflows/build-image.yml").read_text()
+    bundle = (ROOT / ".github/workflows/build-bundle.yml").read_text()
     assert "--require-digest kernel" in rpms, "build-piano-rpms.yml accepts any kernel run"
     assert "--require-digest kernel" in runtime, "build-device-runtime.yml accepts any kernel run"
     for chain in ("rpms", "runtime", "mesa", "ffmpeg"):
         assert f"--require-digest {chain}" in rootfs, f"build-rootfs.yml accepts {chain} runs without a digest"
     assert "for chain in rootfs kernel runtime mesa ffmpeg" in image
+    assert "--require-digest uefi" in bundle, "build-bundle.yml accepts any uefi run"
+
+
+def test_real_chains_isolate_unrelated_subtrees():
+    """内核不依赖 UEFI/Mesa 补丁；运行时不依赖无关矩阵包（如 alsa-xiaomi-piano）。"""
+    kernel_files = set(build_inputs.payload("kernel", ROOT)["files"])
+    uefi_files = set(build_inputs.payload("uefi", ROOT)["files"])
+    runtime_files = set(build_inputs.payload("runtime", ROOT)["files"])
+    assert not any(f.startswith("patches/uefi-") or f.startswith("patches/mesa/") for f in kernel_files)
+    assert not any(f.endswith(".md") for f in kernel_files | uefi_files | runtime_files)
+    assert not any(f.startswith("packages/alsa-xiaomi-piano/") for f in runtime_files)
+    assert not any(f.startswith("packages/piano-fedora-configs/") for f in runtime_files)
+    assert any(f.startswith("patches/uefi-ufs/") for f in uefi_files)
+    assert "patches/android-module/series.json" in uefi_files
 
 
 def main():
@@ -257,7 +274,8 @@ def main():
                   test_cli_records_the_same_digest,
                   test_chain_covers_its_local_imports,
                   test_producers_upload_their_own_chain_digest,
-                  test_consumers_require_the_upstream_digest):
+                  test_consumers_require_the_upstream_digest,
+                  test_real_chains_isolate_unrelated_subtrees):
         check()
     print("OK: build input digests cover declared inputs, propagate upstream and are wired into CI")
 

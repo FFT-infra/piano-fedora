@@ -127,11 +127,27 @@ jobs:
           python3 scripts/prepare-runtime-kernel.py --sunuefi build/sources/sunuefi \
             --kernel build/in/kernel --sdk build/in/sdk --output build/kernel-runtime
 
+      - name: Restore Rust cargo & target cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/cargo-home/registry/index
+            build/cargo-home/registry/cache
+            build/cargo-home/git/db
+            build/rust-cache
+          key: runtime-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sources.lock.json', 'product.json', 'runtime/librevm/**') }}
+          restore-keys: |
+            runtime-rust-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Compile and package the Fedora runtime
         run: |
           set -euo pipefail
+          mkdir -p build/cargo-home build/rust-cache
           release=$(python3 -c 'import json;print(json.load(open("product.json"))["target"]["releasever"])')
-          sudo podman run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+          sudo podman run --rm \
+            -e CARGO_HOME=/workspace/build/cargo-home \
+            -e PIANO_RUST_CACHE=/workspace/build/rust-cache \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
             "registry.fedoraproject.org/fedora:$release" bash -euo pipefail -c '
               dnf -y install gcc gcc-c++ glibc-static libstdc++-static make \
                 binutils llvm rpm-build python3 python3-devel zstd tar git patch \
@@ -157,7 +173,7 @@ jobs:
                 --kernel build/in/kernel --uapi build/kernel-runtime/uapi \
                 --output build/device-runtime
             '
-          sudo chown -R "$(id -u):$(id -g)" build/device-runtime
+          sudo chown -R "$(id -u):$(id -g)" build/device-runtime build/cargo-home build/rust-cache
 
       - name: Package the runtime and ABI proof
         run: |

@@ -31,11 +31,28 @@ ROOT = Path(__file__).resolve().parents[1]
 # 每条链的输入。`paths` 里给目录就展开成目录下全部文件，文件不存在
 # 视为错误：静默跳过等于悄悄缩小摘要的覆盖面。
 CHAINS = {
-    # 内核与 SDK：SunUEFI 与内核两个 pin、全部补丁、准备脚本。
+    # UEFI 固件与 Android 引导助手模块：只依赖 SunUEFI pin、UEFI/模块补丁与构建脚本。
+    "uefi": {
+        "locks": ["sunuefi"],
+        "paths": [
+            "patches/uefi-ufs",
+            "patches/uefi-dwc3-halt",
+            "patches/android-module",
+            "scripts/apply-patches.py",
+            ".github/workflows/build-uefi.yml",
+        ],
+        "upstream": [],
+    },
+    # 内核与 SDK：SunUEFI 与内核两个 pin、仅内核补丁系列、准备脚本。
+    # 不把整个 patches/ 算进来，避免改 UEFI/Mesa/文档时作废 1 小时以上的内核编译。
     "kernel": {
         "locks": ["sunuefi", "linux-piano"],
         "paths": [
-            "patches",
+            "patches/kernel",
+            "patches/kernel-f2fs",
+            "patches/kernel-gunyah",
+            "patches/kernel-snd-seq",
+            "patches/kernel-tuning",
             "scripts/apply-patches.py",
             "scripts/prepare-production-kernel.py",
             "scripts/seed-kernel-source.py",
@@ -77,7 +94,13 @@ CHAINS = {
         # build-rpms.sh 会把下面几个脚本与 initramfs 片段打进 RPM 载荷。
         "paths": [
             "packages",
-            "patches",
+            "patches/kernel",
+            "patches/kernel-f2fs",
+            "patches/kernel-gunyah",
+            "patches/kernel-snd-seq",
+            "patches/kernel-tuning",
+            "patches/pen-control-idle",
+            "patches/piano-sensors",
             "product.json",
             "scripts/build-rpms.sh",
             "scripts/compose-board-dtb.py",
@@ -94,19 +117,25 @@ CHAINS = {
         ],
         "upstream": ["kernel"],
     },
-    # 设备运行时：锁定源码、设备程序与配置，并消费内核产物。
+    # 设备运行时：只列实际读取的源码、补丁与跨包契约路径，不绑无关的 packages/。
     "runtime": {
         "locks": [
             "sunuefi", "linux-piano", "fastrpc", "piano-sensors",
             "librevm", "crosvm", "piano-integration", "phonewave",
         ],
         "paths": [
-            "packages",
-            "patches",
+            "packages/piano-camera/piano-camera.spec",
+            "packages/piano-camera/patches/0001-still-capture-and-ancillary-lens.patch",
+            "packages/xiaomi-piano-thp/usr/share/piano/touch",
+            "patches/pen-control-idle",
+            "patches/piano-sensors",
             "product.json",
-            # 包归属契约：构建时逐条核对，改它等于改产物。
+            # 包归属契约与运行时静态载荷：构建时逐条核对，改它等于改产物。
+            "runtime/crosvm",
+            "runtime/librevm",
             "runtime/matrix-owned-paths.txt",
             "runtime/phonewave",
+            "runtime/touch",
             "scripts/build-device-runtime.py",
             "scripts/piano_artifacts.py",
             # 运行时的触控与相机增量都在这两个模块里，构建器 import 它们。
@@ -160,11 +189,11 @@ def expand(root, relative):
     if path.is_file():
         return [path]
     if path.is_dir():
-        # 解释器产物不是仓库内容：谁在这棵树里跑过一次 python，摘要就变，
-        # 于是同一个 commit 在 CI 与本机会算出不同的值，按内容复用失效。
+        # 解释器产物与目录内纯说明 Markdown 不是构建输入：谁在这棵树里跑过
+        # 一次 python 或改了一句 README，摘要都不能变，否则按内容复用失效。
         return sorted(p for p in path.rglob("*")
                       if p.is_file() and "__pycache__" not in p.parts
-                      and p.suffix != ".pyc")
+                      and p.suffix not in (".pyc", ".md"))
     raise InputError(f"declared input is missing: {relative}")
 
 
