@@ -835,7 +835,10 @@ def run_workflow_step(step_file, step_name, env_extra, workflows, artifacts, run
 def check_image_artifact_follows_the_desktop():
     """build-bundle 与 build-initramfs 的镜像 artifact 必须由桌面档派生。"""
     workflows = ["build-image.yml", "build-uefi.yml"]
-    artifacts = [ROOT_IMAGE_GNOME, ROOT_IMAGE_KDE, "uefi-product", "uefi-module"]
+    uefi_digest = subprocess.check_output(
+        [sys.executable, "scripts/build-inputs.py", "--chain", "uefi", "--artifact-name"],
+        cwd=ROOT, text=True).strip()
+    artifacts = [ROOT_IMAGE_GNOME, ROOT_IMAGE_KDE, "uefi-product", "uefi-module", uefi_digest]
     runs = {}
     for step_file, step_name, env_key in (
             (".github/workflows/build-bundle.yml", "Resolve complete image and UEFI inputs",
@@ -866,6 +869,14 @@ def check_image_artifact_follows_the_desktop():
             workflows, artifacts, runs)
         assert result.returncode != 0, f"{step_file} expanded a whole desktop matrix"
         assert "name a single desktop" in result.stderr, result.stderr
+    # 未指定 UEFI_RUN 时，build-bundle 必须拒绝缺少当前 uefi 输入摘要的旧 UEFI run。
+    result, _ = run_workflow_step(
+        ".github/workflows/build-bundle.yml", "Resolve complete image and UEFI inputs",
+        {"GH_TOKEN": "x", "UEFI_ARTIFACT": "uefi-product", "DESKTOP": "kde",
+         "ROOT_IMAGE": "", "ROOT_ARTIFACT": "", "ROOT_RUN": "", "UEFI_RUN": ""},
+        workflows, [ROOT_IMAGE_GNOME, ROOT_IMAGE_KDE, "uefi-product", "uefi-module"], runs)
+    assert result.returncode != 0, "build-bundle accepted a uefi run without current input digest"
+    assert uefi_digest in result.stderr, result.stderr
 
 
 def main():
