@@ -8,7 +8,7 @@
 | `kde` | KDE Plasma | `plasma-login-manager` | kconfig（`powerdevilrc`） | KWin（`qt6-qtsensors`） | ✅ 已登录桌面，旋转实机验证通过 |
 | `niri` | niri | greetd `[initial_session]` | logind：短按挂起，长按关机 | 手动设置 `transform` | ⚠️ 桌面可用，无自动旋转 |
 | `hyprland` | Hyprland（第三方 COPR） | greetd `[initial_session]` | logind：短按挂起，长按关机 | 手动执行 `hyprctl` | ⚠️ 桌面可用，无自动旋转 |
-| `denial` | Denial（第三方 DNF 源） | greetd `[initial_session]`（默认 `desktop` 壳，默认启用 `aleph2` 帧感知调度器） | Denial 原生接管电源键（短按息屏，长按弹电源菜单）；logind 合盖挂起 | `iio-sensor-proxy`（0.7.6+ 已接入，实机未测物理旋转） | ⚠️ 会话可拉起，验证范围见[已知问题](known-issues.md#denial-桌面) |
+| `denial` | Denial（上游官方源） | greetd `[initial_session]`（默认 `desktop` 壳，默认启用 `aleph2` 帧感知调度器） | Denial 原生接管电源键（短按息屏，长按弹电源菜单）；logind 合盖挂起 | `iio-sensor-proxy`（0.7.6+ 已接入，实机未测物理旋转） | ⚠️ 会话可拉起，验证范围见[已知问题](known-issues.md#denial-桌面) |
 | `server` | 无 | 无 | logind：短按挂起，长按关机 | 无 | 仅用于内部装配测试，不进 Release |
 
 ## 登录方式
@@ -74,12 +74,12 @@ KWin 与输入默认设置落在 `piano` 用户目录下（装配时设好属主
 
 实机已验证自动亮度（`gsd-power` 加载 `piano.ini`，随 8-2527 lux 环境光平滑调整 `ktz8866-backlight`）与 KDE HDR 退出恢复背光；键盘背光热插拔与睡眠恢复尚需更多外设测试。
 
-## 第三方软件源
+## 外部软件源
 
-仅有 Hyprland 与 Denial 在镜像构建期使用 `--repofrompath` 引入第三方源（均开 `gpgcheck=1` 并锁定公钥 SHA256）：
+仅有 Hyprland 与 Denial 在镜像构建期使用 `--repofrompath` 引入 Fedora 主源之外的仓库（均开 `gpgcheck=1` 并锁定公钥 SHA256）：
 
-- **Hyprland**：`lionheartp/Hyprland` COPR，仅构建期使用，不写进生成镜像的持久 `.repo`。
-- **Denial**：`https://packages.denialwm.org/rpm/fedora/$releasever/$basearch/`（上游已提供 Fedora 44 与 45 官方源；构建期关闭 `repo_gpgcheck` 以避开 dnf5 installroot 路径解析 bug，请求使用自定义 UA 绕过 `Python-urllib` 拦截）。镜像会同步写入 `/etc/yum.repos.d/denial.repo`（启用 `repo_gpgcheck=1` 与 `skip_if_unavailable=True`）及 `/etc/pki/rpm-gpg/RPM-GPG-KEY-denial`，装机后可用 `sudo dnf upgrade` 直接升级 Denial，也可按需安装 `denial-plugin-manager`。
+- **Hyprland（第三方 COPR）**：`lionheartp/Hyprland` COPR，仅构建期使用，不写进生成镜像的持久 `.repo`。
+- **Denial（上游官方源）**：`https://packages.denialwm.org/rpm/fedora/$releasever/$basearch/`（上游已提供 Fedora 44 与 45 官方源；构建期关闭 `repo_gpgcheck` 以避开 dnf5 installroot 路径解析 bug，请求使用自定义 UA 绕过 `Python-urllib` 拦截）。镜像预装 `denial-plugin-manager`，并同步写入 `/etc/yum.repos.d/denial.repo`（启用 `repo_gpgcheck=1` 与 `skip_if_unavailable=True`）及 `/etc/pki/rpm-gpg/RPM-GPG-KEY-denial`，装机后可用 `sudo dnf upgrade` 直接升级 Denial。
 
 两个源都不钉包版本，镜像装到的是构建当时源里的版本。装好的系统上用 `rpm -q hyprland` 或 `rpm -q denial denial-flutter-engine` 看实际版本。
 
