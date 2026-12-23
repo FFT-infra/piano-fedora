@@ -547,7 +547,7 @@ jobs:
                 desc="greetd [initial_session] 自动登录，横向平铺，output 设 transform 旋转"
                 ;;
               denial)
-                desc="greetd [initial_session] 自动登录，mobile shell，无自动旋转"
+                desc="greetd [initial_session] 自动登录，默认 desktop 壳，默认启用 aleph2 调度器"
                 ;;
               *)
                 desc="定制桌面环境"
